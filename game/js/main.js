@@ -906,3 +906,18 @@ function start() {
 }
 
 start();
+
+// Recording mode for promo videos: only with ?record=1 in the address (see record.js).
+if (new URLSearchParams(location.search).get("record") === "1") {
+  import("./record.js").then((m) =>
+    m.startRecording({
+      getState: () => state,
+      setState: (s) => {
+        state = s;
+      },
+      fresh,
+      draw,
+      handle,
+    }),
+  );
+}
