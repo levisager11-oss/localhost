@@ -38,6 +38,21 @@ It looks like a monitoring dashboard (think Grafana), has sound, and is in Engli
   that clicks for you, a bot that buys power and cooling (it has a switch in the Power and
   Cooling tabs), cheaper hardware and staff, outage
   insurance, and compound interest, which has no last level.
+- **Challenges** (from $1M earned, or after the first sale): seven companies with rules, played
+  next to your own, which meanwhile runs as if the game were closed. Only Raspberry Pis, an alert
+  storm, no staff, a heatwave, a change freeze (no upgrades), a funding winter (everything costs
+  three times as much) and a strict SLA (one failed alert and it's over). Nothing from your other
+  lives comes along, so the times are fair; the clock only runs while the game is open. Each one
+  has a goal (money to earn), and done once it gives your own company a reward for every life:
+  hardware that gets dearer more slowly, revenue ×2, longer time away, stronger machine upgrades,
+  more per stock option, a bigger uptime bonus. Start, give up or play again at any time; the
+  fastest time of each goes on its own list on Toki.
+- **Daily challenge**: two of those rules, the same for everyone each UTC day, from a random source seeded
+  by the day, so everyone meets much the same alerts. The fastest time goes on Toki's list of the day; the first win
+  each day pays your company half an hour of its income, and days in a row are counted.
+- **First steps**: a new company is walked through ten steps (click, buy, power, cooling, an
+  alert, an upgrade, staff…), shown where the alerts are when none fires, each paying a little.
+  "Show me" opens the right shop tab and lights up what to buy.
 - **No end**: after the last machine there is always something more. New versions of localhost
   (2.0, 3.0, … up to 90.0) each earn half as much again, every 100 more of a machine double its
   income, and compound interest goes on forever. An active player reaches the last machine after
@@ -48,6 +63,15 @@ where you are (sixteen places, from the bedroom to the end of time and back) and
 going: lights turn amber when the machines are slow and red when everything is down.
 
 Keys: Space handles a request, 1 and 2 answer an alert. The speaker button turns the sound off.
+
+## How challenges are saved
+
+The save (`localhost.save`) is your own company; a challenge in progress sits inside it as `run`,
+a whole company of its own with `ch` (its id, rules, goal and clock). While it runs, your
+company's `lastSeen` stays at the challenge's start, so going back credits that time like time
+away. `wins` (challenges done), `best` (fastest times in ms), `daily` (day, best, last day won,
+days in a row) and `guide` (first steps done) carry over every sale. Saves from before 2.0 load
+as they were: a save that has earned more than $20K skips the first steps.
 
 ## Run it on your computer
 
@@ -68,10 +92,10 @@ npm test
 | Path | What |
 | --- | --- |
 | `game/` | The game as Toki serves it: `index.html`, `style.css`, the cover and screenshots |
-| `game/js/data.js` | Every number: prices, income, power, alerts. Change the balance here |
-| `game/js/sim.js` | The rules, without any screen (the tests run these) |
+| `game/js/data.js` | Every number: prices, income, power, alerts, challenges and their rewards, the daily challenge, the first steps. Change the balance here |
+| `game/js/sim.js` | The rules, without any screen (the tests run these), challenges included |
 | `game/js/i18n.js` | Every text, English and German |
-| `game/js/main.js` | The screen, saving, and what the game tells Toki |
+| `game/js/main.js` | The screen, saving, and what the game tells Toki. `window.__localhost` gives tests the companies (`state()`, `home()`) and `draw()` |
 | `game/js/scene.js` | The pixel picture of your machines, one place per stage |
 | `game/js/chart.js` | The graph and the gauges of the dashboard |
 | `game/js/audio.js` | The sounds, made in the browser (no sound files) |
@@ -85,11 +109,27 @@ The game follows [Toki's guide for games](https://www.playtoki.app/agents.md):
 
 - **Saves**: the game keeps its progress in `localStorage` under one key (`localhost.save`).
   Toki's save script copies that into the player's account by itself.
-- **High scores**: three lists. The main one is the score (1000 points for every ten times more
+- **High scores**: eleven lists. The main one is the score (1000 points for every ten times more
   money earned in total, so it fits Toki's limit however long someone plays), `streak` is the
-  longest time without an outage, and `speedrun` the fastest time to a hyperscale region.
+  longest time without an outage, and `speedrun` the fastest time to a hyperscale region. `daily`
+  is the daily challenge's fastest time (a day list), and each challenge has a list for its fastest
+  time under its own id (`pi-cluster`, `alert-storm`, `solo-founder`, `heatwave`, `change-freeze`,
+  `funding-winter`, `strict-sla`).
 - **Achievements**: 30 (the most Toki allows), listed in `toki.json`. Toki shows "Achievement
-  unlocked" itself.
+  unlocked" itself. Achievements earned in a challenge count too.
+- **Stats moments** (`window.toki.event`, counted once per player and day):
+
+  | Name | When |
+  | --- | --- |
+  | `game-start` | A new game starts (no save yet) |
+  | `guide-click`, `guide-buy`, `guide-power`, `guide-alert` | First steps: handled requests by hand, bought a second machine, bought power, solved an alert |
+  | `guide-done` | All ten first steps done |
+  | `stage-basement`, `stage-colo`, `stage-hyperscale`, `stage-orbit`, `stage-universe`, `stage-home` | Your own company reaches (or is at) that place |
+  | `first-exit` | Sold a company |
+  | `challenges-open` | Challenges became available |
+  | `challenge-start`, `challenge-won`, `challenge-failed` | A challenge started, done, or lost (strict SLA) |
+  | `challenges-all` | All seven challenges done |
+  | `daily-start`, `daily-won` | Daily challenge started, done |
 
 ### Putting it on Toki
 

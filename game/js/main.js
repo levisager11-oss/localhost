@@ -421,10 +421,9 @@ function showGuide() {
   if (!go) return;
   tab = go.tab;
   drawShop();
-  const shop = $("p-shop");
-  shop.scrollIntoView({ behavior: "smooth", block: "nearest" });
   const row = go.id ? $("shop").querySelector(`[data-id="${go.id}"]`) : $("shop").querySelector("button.item");
-  row?.scrollIntoView({ block: "nearest" });
+  // On a phone the page scrolls to it; on a big screen only the shop's list does.
+  (row ?? $("tabs")).scrollIntoView({ behavior: "smooth", block: "center" });
   for (const n of [row, $("tabs").querySelector(`[data-tab="${go.tab}"]`)]) {
     if (!n) continue;
     n.classList.remove("hint");
