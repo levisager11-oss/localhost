@@ -41,8 +41,13 @@ It looks like a monitoring dashboard (think Grafana), has sound, and is in Engli
 - **Challenges** (from $1M earned, or after the first sale): seven companies with rules, played
   next to your own, which meanwhile runs as if the game were closed. Only Raspberry Pis, an alert
   storm, no staff, a heatwave, a change freeze (no upgrades), a funding winter (everything costs
-  three times as much) and a strict SLA (one failed alert and it's over). Nothing from your other
-  lives comes along, so the times are fair; the clock only runs while the game is open. Each one
+  three times as much) and a strict SLA (one failed alert and it's over). Your stock options and
+  reincarnation upgrades help, up to a point (`CHALLENGE_HELP` in `data.js`): together they give at
+  most ×3 revenue, and seed money, the box in the attic and the macro keyboard count only with their
+  first level, so a challenge stays one for long-time players (about 4 to 13 minutes for a scripted
+  veteran, 20 to 50 for a new player). The rules still hold: in Pi cluster the box brings only its
+  Raspberry Pis. Challenge rewards stay with your own company. The clock only runs while the game
+  is open. Each one
   has a goal (money to earn), and done once it gives your own company a reward for every life:
   hardware that gets dearer more slowly, revenue ×2, longer time away, stronger machine upgrades,
   more per stock option, a bigger uptime bonus. Start, give up or play again at any time; the

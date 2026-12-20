@@ -7,15 +7,10 @@
   "controls_de": "Maus oder Touch: Klick auf das Bild deiner Maschinen, um Anfragen zu bearbeiten, und auf die Knöpfe, um einzukaufen und Alarme zu beantworten. Tastatur: Die Leertaste bearbeitet eine Anfrage, 1 und 2 beantworten einen Alarm.",
   "category": "strategy",
   "engine": "HTML/JS",
-  "version": "2.0",
-  "update_title": "Challenge runs",
+  "version": "2.0.1",
+  "update_title": "Your upgrades help in challenges",
   "notes": [
-    "Challenges: seven companies with their own rules, played next to your own. Only Raspberry Pis, an alert storm, no staff, a heatwave, no upgrades, a funding winter, and one failed alert and you're out",
-    "Finish a challenge and your own company gets a reward for every life: hardware that gets dearer more slowly, double revenue, longer time away and more",
-    "A daily challenge: two rules, the same for everyone, new every day. Race the clock for today's list, and your company gets a consulting fee",
-    "Every challenge has its own list for the fastest time",
-    "New players are walked through their first steps, with a little money for each one",
-    "Fixed the dashboard on phones held sideways, and the buttons at the top on small phones"
+    "Your stock options and reincarnation upgrades now help in challenges and the daily challenge, up to a point, so long-time players get through them quicker"
   ],
   "folder": "game",
   "cover_image": "cover.gif",

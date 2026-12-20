@@ -1,6 +1,6 @@
 // The game's rules, without any screen: the same code runs in the browser and in the tests.
 import {
-  ACHIEVEMENTS, BASE_COOLING, BASE_POWER, CHALLENGE_REWARDS, CHALLENGES, COOLING, DAILY, GROWTH, GUIDE, INCIDENTS, MILESTONE_STEP, MILESTONES, PERKS, POWER, RULES,
+  ACHIEVEMENTS, BASE_COOLING, BASE_POWER, CHALLENGE_HELP, CHALLENGE_REWARDS, CHALLENGES, COOLING, DAILY, GROWTH, GUIDE, INCIDENTS, MILESTONE_STEP, MILESTONES, PERKS, POWER, RULES,
   STAFF, STAGES, TIERS, UPGRADES,
 } from "./data.js";
 
@@ -117,10 +117,17 @@ function effects(s) {
   fx.outage = 1 - PERK.insurance.per * (p.insurance ?? 0);
   fx.compound = PERK.compound.per ** (p.compound ?? 0);
   fx.luck = 1 + (p.luck ?? 0);
-  fx.autoclick = p.autoclick ? PERK.autoclick.values[p.autoclick - 1] : 0;
+  const keys = s.ch ? Math.min(p.autoclick ?? 0, CHALLENGE_HELP.autoclick) : (p.autoclick ?? 0);
+  fx.autoclick = keys ? PERK.autoclick.values[keys - 1] : 0;
   // The procurement bot works only while it's switched on.
   fx.autoinfra = !!p.autoinfra && !s.botOff;
   return fx;
+}
+
+/** What stock options and compound interest multiply revenue by (in a challenge, up to a limit). */
+export function lastingRev(s, fx = effects(s)) {
+  const m = fx.compound * (1 + fx.share * s.shares);
+  return s.ch ? Math.min(CHALLENGE_HELP.rev, m) : m;
 }
 
 /** What one stock option adds to the income. */
@@ -233,7 +240,7 @@ export function derive(s) {
   if (pending.avail != null) avail = Math.min(avail, pending.avail);
   if (s.outage > 0) avail = 0;
 
-  const structural = baseRev * fx.rev * fx.compound * (1 + fx.share * s.shares) * powerFactor;
+  const structural = baseRev * fx.rev * lastingRev(s, fx) * powerFactor;
   const sla = slaMult(s.uptime, fx.sla);
   /** Income without the incident or spike of the moment */
   const nominal = structural * thermalFactor * sla;
@@ -685,6 +692,12 @@ export function startChallenge(home, id, now = Date.now()) {
   r.ach = [...home.ach];
   for (const k of SHARED) r.stats[k] = home.stats[k];
   for (const k of SETTINGS) if (home[k] != null) r[k] = home[k];
+  // What lasts helps here too: stock options and reincarnation upgrades (not challenge rewards,
+  // which are your own company's). The rules still hold: the starter kit brings only what they allow.
+  r.shares = home.shares;
+  r.perks = { ...home.perks };
+  if (home.botOff) r.botOff = true;
+  headStart(r);
   // Your own company: the time away starts now.
   home.lastSeen = now;
   home.run = r;
@@ -780,13 +793,20 @@ export const canExit = (s) => exitShares(s) >= MIN_EXIT_SHARES;
 export function beginRun(s, now = Date.now()) {
   if (!s.reborn) return;
   s.reborn = false;
-  const seed = s.perks.seed ?? 0;
-  if (seed) s.money = PERK.seed.values[seed - 1];
-  if (s.perks.reputation) s.uptime = Math.max(s.uptime, 0.999);
-  const kit = s.perks.starter ? PERK.starter.values[s.perks.starter - 1] : {};
-  for (const kind in kit) for (const id in kit[kind]) s[kind][id] = Math.max(s[kind][id], kit[kind][id]);
+  headStart(s);
   s.stats.runStart = now;
   s.lastSeen = now;
+}
+/** What the reincarnation upgrades give a new company to begin with (within a challenge's rules). */
+function headStart(s) {
+  // In a challenge, only the first levels of the money and the box count.
+  const cap = (id) => Math.min(s.perks[id] ?? 0, s.ch ? CHALLENGE_HELP[id] : Infinity);
+  const seed = cap("seed");
+  if (seed) s.money = PERK.seed.values[seed - 1];
+  if (s.perks.reputation) s.uptime = Math.max(s.uptime, 0.999);
+  const starter = cap("starter");
+  const kit = starter ? PERK.starter.values[starter - 1] : {};
+  for (const kind in kit) for (const id in kit[kind]) if (allowed(s, kind, id)) s[kind][id] = Math.max(s[kind][id], kit[kind][id]);
 }
 
 /**
