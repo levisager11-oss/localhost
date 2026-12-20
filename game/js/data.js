@@ -294,6 +294,14 @@ export const CHALLENGES = [
 ];
 
 /**
+ * What you bring into a challenge: your stock options and reincarnation upgrades help, up to a
+ * point, so that a challenge stays one. rev: the most the stock options and compound interest
+ * multiply revenue by. seed, starter, autoclick: the highest level of seed money, the box in the
+ * attic and the macro keyboard that counts.
+ */
+export const CHALLENGE_HELP = { rev: 3, seed: 1, starter: 1, autoclick: 1 };
+
+/**
  * What the rules do. only: the one machine you may buy. rate: alerts come this many times as often;
  * time: with this share of the time to react. cool: cooling does this share of its job; warm: degrees
  * warmer outside. price: everything costs this many times as much. noStaff: no staff. noUpgrades:

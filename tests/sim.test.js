@@ -521,7 +521,8 @@ test("selling gives back half, and doesn't count as income", () => {
 // ----- Challenges, the daily challenge and the first steps -----
 
 import { CHALLENGES, CHALLENGE_REWARDS, DAILY, GUIDE, RULES } from "../game/js/data.js";
-import { allowed, dailyOf, dayNumber, endChallenge, growthOf, guideDone, runRng, shareBonus, startChallenge } from "../game/js/sim.js";
+import { allowed, dailyOf, dayNumber, endChallenge, growthOf, guideDone, hasRule, lastingRev, runRng, shareBonus, startChallenge } from "../game/js/sim.js";
+import { CHALLENGE_HELP } from "../game/js/data.js";
 
 test("a challenge is a company of its own, with rules, next to yours", () => {
   const home = newState(0);
@@ -535,10 +536,10 @@ test("a challenge is a company of its own, with rules, next to yours", () => {
   const run = startChallenge(home, "pi-cluster", 1000);
   assert.ok(run && home.run === run);
   assert.equal(startChallenge(home, "heatwave", 1000), null, "one at a time");
-  // Nothing from your other lives comes along.
-  assert.equal(run.money, 0);
-  assert.equal(run.shares, 0);
-  assert.deepEqual(run.perks, {});
+  // What lasts comes along (seed money only at its first level); the company itself doesn't.
+  assert.equal(run.money, 1e3);
+  assert.equal(run.shares, 300);
+  assert.deepEqual(run.perks, { seed: 2 });
   assert.equal(run.hw.rack, 0);
   assert.equal(run.stats.clicks, 50, "lifetime counters go on, for the achievements");
   assert.equal(run.guide, GUIDE.length);
@@ -619,7 +620,7 @@ test("every rule bites, and every reward helps your own company", () => {
   assert.equal(slaMult(1, 2), 2);
   assert.equal(after.fx.ops, 2);
   const run = startChallenge(s, "heatwave", 0);
-  assert.equal(derive(run).fx.rev, 1, "a challenge starts with nothing");
+  assert.equal(derive(run).fx.rev, 1, "challenge rewards stay with your own company");
   for (const c of CHALLENGES) {
     assert.ok(CHALLENGE_REWARDS[c.id], c.id);
     assert.ok(c.rules.every((r) => RULES[r]), c.id);
@@ -740,4 +741,36 @@ test("the first steps pay as they are done, one after the other", () => {
     for (const c of CHALLENGES) for (const f of ["name", "reward", "reward.desc"]) assert.ok(TEXTS[lang][`ch.${c.id}.${f}`], `${lang} ${c.id}`);
     for (const r of Object.keys(RULES)) for (const f of ["", ".desc"]) assert.ok(TEXTS[lang][`rule.${r}${f}`], `${lang} ${r}`);
   }
+});
+
+test("stock options and reincarnation upgrades help in a challenge, up to a point, within its rules", () => {
+  const home = newState(0);
+  home.shares = 1e6;
+  home.perks = { seed: 4, starter: 5, autoclick: 4, discount: 8, runbooks: 3, compound: 10, dividends: 2 };
+  home.wins = ["heatwave"];
+  assert.ok(lastingRev(home) > 1e4, "at home: everything counts");
+  for (const id of ["pi-cluster", "change-freeze", "daily"]) {
+    const home2 = deserialize(serialize(home), 0);
+    const run = startChallenge(home2, id, 0);
+    assert.equal(run.shares, 1e6);
+    assert.equal(lastingRev(run), CHALLENGE_HELP.rev, `${id}: revenue help is capped`);
+    assert.equal(run.money, 1e3, "only the first level of seed money");
+    assert.equal(derive(run).fx.autoclick, 1, "only the first level of the macro keyboard");
+    assert.ok(Math.abs(priceMult(run, "hw") - 0.6 * (hasRule(run, "winter") ? 3 : 1)) < 1e-9, "the discount counts in full");
+    assert.ok(derive(run).fx.time > 1.5 * (hasRule(run, "storm") ? 0.75 : 1), "runbooks count in full");
+    assert.equal(derive(run).fx.rev, 1, "challenge rewards don't come along");
+    // The box in the attic: its first level, and only what the rules allow.
+    assert.equal(run.hw.pi, 10);
+    if (id === "pi-cluster") assert.equal(run.hw.laptop, 0);
+    // Upgrades are still frozen in a change freeze.
+    if (id === "change-freeze") {
+      run.money = run.runEarned = 1e9;
+      assert.equal(buyUpgrade(run, "reboot"), false);
+    }
+  }
+  // A company with less than the cap gets all of its help.
+  const young = newState(0);
+  young.shares = 20;
+  const run = startChallenge(young, "heatwave", 0);
+  assert.ok(Math.abs(lastingRev(run) - 1.4) < 1e-9);
 });
