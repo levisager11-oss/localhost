@@ -1,9 +1,10 @@
 // The screen: draws the dashboard, takes clicks, saves the game, and talks to Toki.
-import { ACHIEVEMENT_ICONS, ACHIEVEMENTS, COOLING, PERKS, POWER, STAFF, TIERS, UPGRADES } from "./data.js";
+import { ACHIEVEMENT_ICONS, ACHIEVEMENTS, CHALLENGE_REWARDS, CHALLENGES, COOLING, GUIDE, PERKS, POWER, STAFF, TIERS, UPGRADES } from "./data.js";
 import {
-  applyOffline, beginRun, buy, buyPerk, buyUpgrade, canExit, click, costFor, derive, deserialize, exit, exitNeeds, exitShares,
-  freeShares, incidentAction, incidentDef, sell, sellValue, maxAffordable, milestoneMult, newState, nextMilestone, perkCost, perkLevels, perkOpen, priceMult,
-  score, serialize, shareBonus, slaTier, TEMP_HOT, TEMP_OK, tick, upgradeCost, upgradeOffered,
+  allowed, applyOffline, beginRun, buy, buyPerk, buyUpgrade, canExit, challengeDef, click, costFor, dailyOf, dayNumber, derive, deserialize, endChallenge,
+  exit, exitNeeds, exitShares, freeShares, growthOf, hasRule, incidentAction, incidentDef, sell, sellValue, maxAffordable, milestoneMult, newState,
+  nextMilestone, perkCost, perkLevels, perkOpen, priceMult, rulesOf, runRng, score, serialize, shareBonus, slaTier, startChallenge, TEMP_HOT, TEMP_OK,
+  tick, upgradeCost, upgradeOffered,
 } from "./sim.js";
 import { browserLang, FLAVOR, getLang, setLang, t, upgradeText } from "./i18n.js";
 import { degrees, duration, money, num, percent, price, uptime, watts } from "./format.js";
@@ -30,6 +31,7 @@ const ICONS = {
   sound: '<path d="M2.5 6.2h2.3L8 3.5v9L4.8 9.8H2.5z"/><path d="M10.5 6a3 3 0 0 1 0 4M12.3 4.2a5.5 5.5 0 0 1 0 7.6"/>',
   mute: '<path d="M2.5 6.2h2.3L8 3.5v9L4.8 9.8H2.5z"/><path d="M11 6.2l3 3.6M14 6.2l-3 3.6"/>',
   moon: '<path d="M13.2 9.8A5.6 5.6 0 0 1 6.2 2.8a5.6 5.6 0 1 0 7 7z"/>',
+  flag: '<path d="M3.5 14.5V2"/><path d="M3.5 2.6h8.8l-2 3.2 2 3.2H3.5"/>',
 };
 function icon(name, size = 16) {
   const span = el("span", "ico");
@@ -40,6 +42,8 @@ function icon(name, size = 16) {
 /** Inside Toki the game runs in a frame, and Toki shows achievements itself. */
 const inToki = window.parent !== window;
 
+/** Your own company. While a challenge runs, `state` is the challenge's company and this one waits. */
+let home;
 let state;
 let d;
 let tab = "hw";
@@ -61,12 +65,13 @@ function load() {
   } catch {
     /* storage is blocked: the game still runs, it just can't save */
   }
-  state = text ? deserialize(text) : newState();
+  home = text ? deserialize(text) : newState();
+  state = home.run ?? home;
   return !!text;
 }
 function save() {
   try {
-    localStorage.setItem(KEY, serialize(state));
+    localStorage.setItem(KEY, serialize(home));
   } catch {
     /* full or blocked */
   }
@@ -81,22 +86,28 @@ function report(force = false) {
   const now = Date.now();
   if (!force && now - sent.at < 30_000) return;
   sent.at = now;
-  const points = score(state);
+  const points = score(home);
   if (points > sent.score) {
     sent.score = points;
     toki.score(points);
   }
-  const streak = Math.floor(state.stats.bestStreak) * 1000;
+  const streak = Math.floor(home.stats.bestStreak) * 1000;
   if (streak > sent.streak && (force || streak >= sent.streak + 10_000)) {
     sent.streak = streak;
     toki.score(streak, "streak");
   }
-  if (state.stats.speedrun && state.stats.speedrun !== sent.speedrun) {
-    sent.speedrun = state.stats.speedrun;
-    toki.score(state.stats.speedrun, "speedrun");
+  if (home.stats.speedrun && home.stats.speedrun !== sent.speedrun) {
+    sent.speedrun = home.stats.speedrun;
+    toki.score(home.stats.speedrun, "speedrun");
   }
 }
 const achieved = (id) => window.toki?.achievement?.(id);
+/** A moment for the game's stats on Toki (how far players get). Names are listed in the README. */
+const moment = (name) => window.toki?.event?.(name);
+/** Stages worth a moment of their own. */
+const STAGE_MOMENTS = { basement: "stage-basement", colo: "stage-colo", hyperscale: "stage-hyperscale", orbit: "stage-orbit", universe: "stage-universe", home: "stage-home" };
+/** The guide steps worth a moment of their own. */
+const GUIDE_MOMENTS = { click: "guide-click", pi: "guide-buy", power: "guide-power", alert: "guide-alert" };
 
 // ----- Small things: log, toasts -----
 
@@ -112,6 +123,8 @@ function log(level, text) {
 function toast(text) {
   const box = el("div", "toast");
   box.append(icon("check"), el("span", null, text));
+  // Just under the toolbar, whatever its height (it grows on phones and during a challenge).
+  $("toasts").style.top = `${Math.max(8, document.querySelector(".toolbar").getBoundingClientRect().bottom + 8)}px`;
   $("toasts").append(box);
   // Never a tower of them: the oldest make room.
   while ($("toasts").children.length > 3) $("toasts").firstChild.remove();
@@ -164,9 +177,22 @@ function handle(events) {
       log("ok", t("log.recovered"));
     } else if (e.type === "achievement") {
       achieved(e.id);
+      // Earned in a challenge: it's yours all the same.
+      if (!home.ach.includes(e.id)) home.ach.push(e.id);
       play("achievement");
       const name = t(`ach.${e.id}.name`);
       if (!inToki) toast(t("toast.ach", { name }));
+    } else if (e.type === "guide") {
+      play("buy");
+      log("ok", t("log.guide", { name: t(`guide.${e.id}.title`), v: money(e.reward) }));
+      if (GUIDE_MOMENTS[e.id]) moment(GUIDE_MOMENTS[e.id]);
+      if (e.done) {
+        moment("guide-done");
+        toast(t("guide.done"));
+      }
+      alertKey = "";
+    } else if (e.type === "challenge-won" || e.type === "challenge-lost") {
+      finishRun(false);
     }
   }
 }
@@ -178,6 +204,7 @@ function texts() {
   for (const n of document.querySelectorAll("[data-t]")) n.textContent = t(n.dataset.t);
   $("c-rev").setAttribute("aria-label", t("chart.revenue"));
   for (const n of document.querySelectorAll("[data-icon]")) n.replaceChildren(...icon(n.dataset.icon).childNodes);
+  $("btn-chal").title = t("top.chal");
   drawSound();
   shopKey = "";
   alertKey = "";
@@ -192,18 +219,67 @@ function drawSound() {
   b.setAttribute("aria-pressed", String(!isMuted()));
 }
 
+/** Challenges open once your company has earned a million, or after its first sale. */
+const challengesOpen = () => home.totalEarned >= 1e6 || home.stats.exits > 0 || home.wins.length > 0 || !!home.run;
+
 function drawTop() {
   $("money").textContent = money(state.money);
   $("rate").textContent = `+${t("unit.persec", { v: money(d.rate) })}`;
   $("stage").textContent = t(`stage.${d.stage}`);
+  const run = state.ch;
+  // Selling makes sense once there is something to sell; nobody sells a challenge.
+  $("btn-exit").hidden = !!run || !(home.totalEarned >= 1e5 || home.stats.exits > 0);
   $("btn-exit").classList.toggle("ready", canExit(state));
+  $("btn-chal").hidden = !!run || !challengesOpen();
+  $("away-chip").hidden = !!run;
+  if (challengesOpen() && !home.chOpen) {
+    home.chOpen = true;
+    log("info", t("log.chal.open"));
+    toast(t("log.chal.open"));
+    moment("challenges-open");
+  }
+  $("btn-chal").classList.toggle("ready", challengesOpen() && home.daily.won !== dayNumber());
+  drawRun();
   if (lastStage && lastStage !== d.stage && d.stageIndex > 0) {
     const stage = t(`stage.${d.stage}`);
     log("info", t("log.stage", { stage }));
     toast(t("log.stage", { stage }));
     play("upgrade");
+    if (!run && STAGE_MOMENTS[d.stage]) moment(STAGE_MOMENTS[d.stage]);
   }
   lastStage = d.stage;
+}
+
+/** The name of a challenge (the daily one has its own). */
+const chalName = (id) => t(id === "daily" ? "daily.title" : `ch.${id}.name`);
+/** A challenge's rules as short text. */
+const rulesText = (rules) => rules.map((r) => t(`rule.${r}`)).join(" · ");
+
+/** The bar under the toolbar while a challenge runs: its goal, and the clock. */
+function drawRun() {
+  const ch = state.ch;
+  $("runbar").hidden = !ch;
+  document.body.classList.toggle("in-run", !!ch);
+  if (!ch) return;
+  // The daily challenge is known by its rules; the others by their name.
+  const daily = ch.id === "daily";
+  setText($("run-kind"), t(daily ? "daily.title" : "run.chal"));
+  setText($("run-name"), daily ? rulesText(ch.rules) : chalName(ch.id));
+  setText($("run-rules"), daily ? "" : rulesText(ch.rules));
+  $("run-rules").title = ch.rules.map((r) => t(`rule.${r}.desc`)).join(" ");
+  setText($("run-goal"), t("run.goal", { a: money(Math.min(state.runEarned, ch.goal)), b: price(ch.goal) }));
+  $("run-bar").style.width = `${Math.min(100, (state.runEarned / ch.goal) * 100)}%`;
+  setText($("run-time"), clock(ch.time));
+}
+/** A time to the tenth of a second: 4:05.3, or 1:04:05 for long ones. */
+function clock(seconds) {
+  const s = Math.max(0, seconds);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  if (h) return `${h}:${String(m).padStart(2, "0")}:${String(Math.floor(sec)).padStart(2, "0")}`;
+  const text = `${m}:${sec.toFixed(1).padStart(4, "0")}`;
+  return getLang() === "de" ? text.replace(".", ",") : text;
 }
 
 /** The colour a stat wears: green when all is well. */
@@ -307,10 +383,54 @@ function drawAlerts() {
   $("p-alerts").classList.toggle("urgent", state.outage > 0 || (!!inc && !incidentDef(inc.id).good));
   $("p-alerts").classList.toggle("lucky", !!inc && !!incidentDef(inc.id).good);
 
+  drawGuide(state.outage > 0 || !!inc || !!outcome);
+
   const fx = [];
   if (state.boost) fx.push(t("alerts.boost", { m: num(state.boost.rev), t: duration(Math.ceil(state.boost.left)) }));
   if (state.debuff) fx.push(t("alerts.debuff", { t: duration(Math.ceil(state.debuff.left)) }));
   setText($("effects"), fx.join(" · "));
+}
+
+/** The next of the first steps, where the alerts are when none fires. */
+let guideKey = "";
+function drawGuide(busy) {
+  const box = $("guide");
+  const step = GUIDE[state.guide];
+  box.hidden = busy || !step || !!state.ch;
+  if (box.hidden) return;
+  const key = `${getLang()}|${state.guide}`;
+  if (key !== guideKey) {
+    guideKey = key;
+    setText($("guide-step"), t("guide.step", { a: state.guide + 1, b: GUIDE.length }));
+    setText($("guide-title"), t(`guide.${step.id}.title`));
+    setText($("guide-text"), t(`guide.${step.id}.text`));
+    setText($("guide-reward"), t("guide.reward", { v: money(step.reward) }));
+    $("btn-guide-go").hidden = !step.go;
+    $("guide-meter").hidden = !step.need;
+  }
+  if (step.need) {
+    const have = step.id === "click" ? state.stats.clicks : state.hw.pi;
+    $("guide-bar").style.width = `${Math.min(100, (have / step.need) * 100)}%`;
+    setText($("guide-count"), t("alerts.clicks", { a: Math.min(have, step.need), b: step.need }));
+  } else setText($("guide-count"), "");
+}
+
+/** Shows where in the shop the next step is: the tab, and the item, lit up for a moment. */
+function showGuide() {
+  const go = GUIDE[state.guide]?.go;
+  if (!go) return;
+  tab = go.tab;
+  drawShop();
+  const row = go.id ? $("shop").querySelector(`[data-id="${go.id}"]`) : $("shop").querySelector("button.item");
+  // On a phone the page scrolls to it; on a big screen only the shop's list does.
+  (row ?? $("tabs")).scrollIntoView({ behavior: "smooth", block: "center" });
+  for (const n of [row, $("tabs").querySelector(`[data-tab="${go.tab}"]`)]) {
+    if (!n) continue;
+    n.classList.remove("hint");
+    void n.offsetWidth;
+    n.classList.add("hint");
+    setTimeout(() => n.classList.remove("hint"), 2400);
+  }
 }
 
 function drawScene() {
@@ -339,11 +459,12 @@ function visible(kind) {
   const list = LISTS[kind];
   const seen = state.runEarned;
   const shown = list.filter((item, i) => {
+    if (!allowed(state, kind, item.id)) return false;
     if (state[kind][item.id] > 0) return true;
     if (kind === "hw") return i === 0 || state.hw[list[i - 1].id] > 0;
     return i === 0 ? kind !== "st" || seen >= item.cost * 0.2 : seen >= item.cost * 0.2;
   });
-  return { shown, more: shown.length < list.length };
+  return { shown, more: shown.length < list.filter((item) => allowed(state, kind, item.id)).length };
 }
 const offered = () => UPGRADES.filter((u) => upgradeOffered(state, u));
 
@@ -369,7 +490,11 @@ function buildShop() {
   $("amount").querySelector('[data-n="max"]').textContent = t(selling ? "shop.all" : "shop.max");
   box.classList.toggle("selling", selling);
   $("amount").hidden = tab === "up";
-  $("shop-note").hidden = tab !== "st";
+  $("shop-note").hidden = tab !== "st" || hasRule(state, "solo");
+  // What the rules of a challenge forbid here.
+  const rule = { hw: "pi", st: "solo", up: "frozen" }[tab];
+  $("rule-note").hidden = !rule || !hasRule(state, rule);
+  $("rule-note").textContent = rule ? t(`rule.${rule}.desc`) : "";
   // The procurement bot can be switched off where it shops: power and cooling.
   $("bot").hidden = !state.perks.autoinfra || (tab !== "pw" && tab !== "cl");
   $("bot-on").checked = !state.botOff;
@@ -377,7 +502,7 @@ function buildShop() {
 
   if (tab === "up") {
     const open = offered();
-    if (!open.length) box.append(el("p", "quiet", t("shop.up.none")));
+    if (!open.length && !hasRule(state, "frozen")) box.append(el("p", "quiet", t("shop.up.none")));
     for (const u of open) {
       const b = el("button", "item");
       b.type = "button";
@@ -420,7 +545,7 @@ function buildShop() {
     box.append(b);
     rows.push({ b, item, count, fx, warn, cost });
   }
-  if (!shown.length || more) {
+  if ((!shown.length || more) && !(tab === "st" && hasRule(state, "solo"))) {
     const row = el("div", "item locked");
     const main = el("div", "main");
     main.append(el("strong", null, t("shop.locked")), el("span", "desc", t("shop.locked.desc")));
@@ -431,7 +556,7 @@ function buildShop() {
 
 function drawShop() {
   const ids = tab === "up" ? `${offered().map((u) => u.id)}|${state.up.length}` : visible(tab).shown.map((x) => x.id).join();
-  const key = `${getLang()}|${tab}|${state.buyMode}|${selling}|${!!state.perks.autoinfra}|${!!state.botOff}|${ids}`;
+  const key = `${getLang()}|${tab}|${state.buyMode}|${selling}|${!!state.perks.autoinfra}|${!!state.botOff}|${state.ch?.id}|${ids}`;
   if (key !== shopKey) {
     shopKey = key;
     buildShop();
@@ -441,6 +566,7 @@ function drawShop() {
   if (tab === "st") setText($("shop-note"), `${t("uptime.ops", { p: percent(d.coverage) })} · ${t("shop.need.ops", { n: num(Math.ceil(d.opsNeeded)) })} · ${t("uptime.ops.hint")} ${t("stats.away")}: ${t("stats.away.value", { p: percent(d.awayShare), h: d.awayHours })}.`);
   const mode = state.buyMode ?? 1;
   const mult = priceMult(state, tab);
+  const g = growthOf(state, tab);
   for (const r of rows) {
     if (r.up) {
       r.b.disabled = state.money < upgradeCost(state, r.up);
@@ -458,9 +584,9 @@ function drawShop() {
       setText(r.warn, "");
       continue;
     }
-    const can = maxAffordable(tab, r.item.id, owned, state.money, mult);
+    const can = maxAffordable(tab, r.item.id, owned, state.money, mult, g);
     const n = mode === "max" ? Math.max(1, can) : mode;
-    const cost = costFor(tab, r.item.id, owned, n, mult);
+    const cost = costFor(tab, r.item.id, owned, n, mult, g);
     r.b.disabled = can < n;
     setText(r.cost, n > 1 ? `×${n} · ${price(cost)}` : price(cost));
     r.b.setAttribute("aria-label", `${t("shop.buy", { name: t(`${tab}.${r.item.id}.name`), cost: r.cost.textContent })}. ${t("shop.owned", { n: owned })}`);
@@ -533,6 +659,16 @@ function drawPerks() {
     li.append(b);
     ul.append(li);
   }
+  // What the challenges gave: kept in every life, like the upgrades above.
+  $("wins-count").textContent = t("ach.count", { a: state.wins.length, b: CHALLENGES.length });
+  $("wins-none").textContent = t(state.wins.length ? "wins.some" : "wins.none");
+  const wins = $("wins");
+  wins.textContent = "";
+  for (const id of state.wins) {
+    const li = el("li");
+    li.append(el("strong", null, t(`ch.${id}.reward`)), el("span", null, t(`ch.${id}.reward.desc`)), el("small", null, chalName(id)));
+    wins.append(li);
+  }
 }
 
 function openPerks() {
@@ -543,13 +679,14 @@ function openPerks() {
 }
 
 function openStats() {
-  const s = state.stats;
+  const s = home.stats;
   const none = t("stats.none");
+  const hd = derive(home);
   const list = [
-    ["stats.score", num(score(state)), t("stats.score.hint")],
-    ["stats.total", money(state.totalEarned)],
-    ["stats.run", money(state.runEarned)],
-    ["stats.shares", `${num(state.shares)} (+${num(state.shares * shareBonus(state) * 100)}%)`],
+    ["stats.score", num(score(home)), t("stats.score.hint")],
+    ["stats.total", money(home.totalEarned)],
+    ["stats.run", money(home.runEarned)],
+    ["stats.shares", `${num(home.shares)} (+${num(home.shares * shareBonus(home) * 100)}%)`],
     ["stats.exits", num(s.exits)],
     ["stats.clicks", num(s.clicks)],
     ["stats.resolved", num(s.resolved)],
@@ -558,7 +695,9 @@ function openStats() {
     ["stats.best", duration(s.bestStreak)],
     ["stats.speedrun", s.speedrun ? duration(s.speedrun / 1000) : none],
     ["stats.played", duration(s.played)],
-    ["stats.away", t("stats.away.value", { p: percent(d.awayShare), h: d.awayHours }), t("uptime.away.hint")],
+    ["stats.away", t("stats.away.value", { p: percent(hd.awayShare), h: hd.awayHours }), t("uptime.away.hint")],
+    ["stats.chal", t("ach.count", { a: home.wins.length, b: CHALLENGES.length })],
+    ["stats.streak", home.daily.won >= dayNumber() - 1 ? num(home.daily.streak) : "0"],
   ];
   const dl = $("stats");
   dl.textContent = "";
@@ -567,11 +706,11 @@ function openStats() {
     if (hint) dt.append(el("small", null, hint));
     dl.append(dt, el("dd", null, value));
   }
-  $("ach-count").textContent = t("ach.count", { a: state.ach.length, b: ACHIEVEMENTS.length });
+  $("ach-count").textContent = t("ach.count", { a: home.ach.length, b: ACHIEVEMENTS.length });
   const ul = $("achievements");
   ul.textContent = "";
   for (const id of ACHIEVEMENTS) {
-    const done = state.ach.includes(id);
+    const done = home.ach.includes(id);
     const li = el("li", done ? "done" : "");
     const body = el("div");
     body.append(el("strong", null, t(`ach.${id}.name`)), el("span", null, t(`ach.${id}.desc`)), el("small", null, t(done ? "ach.done" : "ach.open")));
@@ -585,6 +724,137 @@ function openStats() {
   // The browser jumps to the first button, far down: start reading at the top instead.
   $("h-stats").focus();
   $("dlg-stats").scrollTop = 0;
+}
+
+// ----- Challenges -----
+
+/** How long until the daily challenge changes (00:00 UTC). */
+const untilTomorrow = () => (dayNumber() + 1) * 86_400 - Date.now() / 1000;
+/** A day as people read it (the daily challenge's days are UTC days). */
+const dayName = (day) => new Date(day * 86_400_000).toLocaleDateString(getLang() === "de" ? "de-DE" : "en-GB", { timeZone: "UTC", day: "numeric", month: "long" });
+
+function drawChallenges() {
+  const today = dailyOf(dayNumber());
+  const box = $("daily");
+  box.textContent = "";
+  const main = el("div", "main");
+  const head = el("div", "head");
+  head.append(el("span", "badge chal", t("daily.badge", { d: dayName(today.day) })), el("strong", null, t("daily.title")));
+  main.append(head, el("span", "rules", rulesText(today.rules)), el("span", "desc", today.rules.map((r) => t(`rule.${r}.desc`)).join(" ")));
+  main.append(el("span", "fx", t("chal.goal", { v: price(today.goal) })));
+  const dl = home.daily;
+  const best = dl.day === today.day && dl.best ? t("chal.best", { t: clock(dl.best / 1000) }) : t("daily.none");
+  main.append(el("span", "fx", `${best} · ${t(dl.won === today.day ? "daily.paid" : "daily.fee")}`));
+  const streak = dl.won >= today.day - 1 ? dl.streak : 0;
+  main.append(el("span", "sub", `${streak ? t("daily.streak", { n: num(streak) }) + " · " : ""}${t("daily.next", { t: duration(untilTomorrow()) })}`));
+  const go = el("button", "btn primary", t(dl.won === today.day ? "chal.again" : "chal.start"));
+  go.type = "button";
+  go.dataset.start = "daily";
+  box.append(main, go);
+
+  const ul = $("chals");
+  ul.textContent = "";
+  for (const c of CHALLENGES) {
+    const done = home.wins.includes(c.id);
+    const li = el("li", `item chal${done ? " done" : ""}`);
+    const m = el("div", "main");
+    const h = el("div", "head");
+    h.append(el("strong", null, t(`ch.${c.id}.name`)), el("span", "stars", "★".repeat(c.stars) + "☆".repeat(3 - c.stars)));
+    h.lastChild.title = t("chal.stars", { n: c.stars });
+    m.append(h, el("span", "desc", c.rules.map((r) => t(`rule.${r}.desc`)).join(" ")), el("span", "fx", t("chal.goal", { v: price(c.goal) })));
+    const reward = el("span", "reward");
+    reward.append(el("b", null, `${t(done ? "chal.reward.have" : "chal.reward")} ${t(`ch.${c.id}.reward`)}: `), el("span", null, t(`ch.${c.id}.reward.desc`)));
+    m.append(reward);
+    m.append(el("span", "sub best", home.best[c.id] ? `${done ? "✓ " : ""}${t("chal.best", { t: clock(home.best[c.id] / 1000) })}` : t("chal.notyet")));
+    const go = el("button", "btn", t(done ? "chal.again" : "chal.start"));
+    go.type = "button";
+    go.dataset.start = c.id;
+    li.append(m, go);
+    ul.append(li);
+  }
+}
+
+function openChallenges() {
+  drawChallenges();
+  $("dlg-chal").showModal();
+  $("h-chal").focus();
+  $("dlg-chal").scrollTop = 0;
+}
+
+/** Starts a challenge: your own company waits (and runs as if the game were closed). */
+function beginChallenge(id) {
+  const run = startChallenge(home, id);
+  if (!run) return;
+  report(true);
+  state = run;
+  fresh();
+  $("log").textContent = "";
+  for (const dlg of document.querySelectorAll("dialog[open]")) dlg.close();
+  moment(id === "daily" ? "daily-start" : "challenge-start");
+  log("info", t("log.chal.start", { name: chalName(id), rules: rulesText(run.ch.rules), v: price(run.ch.goal) }));
+  play("reborn");
+  save();
+  last = performance.now();
+  draw();
+}
+
+/**
+ * Ends the challenge and goes back to your own company. Done or failed: the result, with what
+ * your company earned meanwhile. Given up: only that.
+ */
+function finishRun(gaveUp) {
+  if (!home.run) return;
+  const ch = home.run.ch;
+  const sum = endChallenge(home);
+  const events = [];
+  const away = applyOffline(home, Date.now(), events);
+  state = home;
+  fresh();
+  $("log").textContent = "";
+  const toki = window.toki;
+  if (sum.won) {
+    moment(sum.id === "daily" ? "daily-won" : "challenge-won");
+    if (sum.id !== "daily") toki?.score?.(sum.ms, sum.id);
+    // A result from yesterday's challenge doesn't go on today's list.
+    else if (sum.day === dayNumber()) toki?.score?.(sum.ms, "daily");
+    if (sum.first && sum.id !== "daily" && home.wins.length === CHALLENGES.length) moment("challenges-all");
+    log("ok", t("log.chal.won", { name: chalName(sum.id), t: clock(sum.ms / 1000) }));
+    if (sum.first && sum.id !== "daily") log("ok", t("log.chal.reward", { name: t(`ch.${sum.id}.reward`) }));
+    if (sum.fee) log("ok", t("log.chal.fee", { v: money(sum.fee) }));
+  } else {
+    if (!gaveUp) moment("challenge-failed");
+    log("warn", t(gaveUp ? "log.chal.quit" : "log.chal.lost", { name: chalName(ch.id) }));
+  }
+  handle(events);
+  save();
+  draw();
+  if (gaveUp) {
+    welcomeBack(away);
+    return;
+  }
+  showResult(sum, away);
+}
+
+let again = null;
+function showResult(sum, away) {
+  again = sum.id;
+  $("h-result").textContent = t(sum.won ? "result.won" : "result.lost");
+  $("result-body").textContent = sum.won
+    ? t("result.won.body", { name: chalName(sum.id), v: price(sum.goal), t: clock(sum.ms / 1000) })
+    : t("result.lost.body", { name: chalName(sum.id), t: clock(sum.time) });
+  let record = "";
+  if (sum.won) record = sum.record ? t(sum.id === "daily" ? "result.record.day" : "result.record") : t("result.best", { t: clock(sum.best / 1000) });
+  if (sum.won && sum.id === "daily" && sum.day !== dayNumber()) record += ` ${t("result.yesterday")}`;
+  $("result-record").textContent = record;
+  let reward = "";
+  if (sum.won && sum.first && sum.id !== "daily") reward = t("result.reward", { name: t(`ch.${sum.id}.reward`), fx: t(`ch.${sum.id}.reward.desc`) });
+  if (sum.fee) reward = t("result.fee", { v: money(sum.fee), n: num(sum.streak) });
+  $("result-reward").hidden = !reward;
+  $("result-reward").textContent = reward;
+  $("result-away").textContent = away.earned > 0 ? t("result.away", { t: duration(away.seconds), v: money(away.earned), p: percent(away.efficiency) }) : "";
+  play(sum.won ? "won" : "failed");
+  if (!$("dlg-result").open) $("dlg-result").showModal();
+  $("h-result").focus();
 }
 
 function welcomeBack(out) {
@@ -640,12 +910,16 @@ function frame() {
   const events = [];
   // A browser that slept for a while (without telling us): treat it like time away.
   if (dt > 30) {
-    state.lastSeen = Date.now() - dt * 1000;
-    welcomeBack(applyOffline(state, Date.now(), events));
+    // A challenge's clock stops while nobody watches; your own company earns as if away.
+    if (!state.ch) {
+      state.lastSeen = Date.now() - dt * 1000;
+      welcomeBack(applyOffline(state, Date.now(), events));
+    }
   } else {
-    while (dt > 0) {
+    const rng = runRng(state);
+    while (dt > 0 && !(state.ch?.won || state.ch?.lost)) {
       const step = Math.min(dt, 1);
-      tick(state, step, Math.random, events);
+      tick(state, step, rng, events);
       dt -= step;
     }
   }
@@ -664,7 +938,7 @@ function frame() {
 
 function act(option) {
   if (!state.incident) return;
-  const events = incidentAction(state, option, Math.random, []);
+  const events = incidentAction(state, option, runRng(state), []);
   if (!events.length) play("step");
   handle(events);
   draw();
@@ -677,6 +951,7 @@ function fresh() {
   lastStage = null;
   shopKey = "";
   alertKey = "";
+  guideKey = "";
 }
 
 function wire() {
@@ -761,30 +1036,60 @@ function wire() {
   });
 
   $("btn-exit").addEventListener("click", openExit);
+  $("btn-chal").addEventListener("click", openChallenges);
+  $("dlg-chal").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-start]");
+    if (b) beginChallenge(b.dataset.start);
+  });
+  $("btn-again").addEventListener("click", () => {
+    $("dlg-result").close();
+    if (again) beginChallenge(again);
+  });
+  $("btn-guide-go").addEventListener("click", showGuide);
+  // Giving up asks once more: a second click within a few seconds.
+  $("btn-giveup").addEventListener("click", (e) => {
+    const b = e.currentTarget;
+    if (!b.dataset.sure) {
+      b.dataset.sure = "1";
+      b.textContent = t("run.giveup.sure");
+      b.classList.add("danger");
+      setTimeout(() => {
+        delete b.dataset.sure;
+        b.textContent = t("run.giveup");
+        b.classList.remove("danger");
+      }, 4000);
+      return;
+    }
+    delete b.dataset.sure;
+    b.textContent = t("run.giveup");
+    b.classList.remove("danger");
+    finishRun(true);
+  });
   $("btn-stats").addEventListener("click", openStats);
   $("btn-perks").addEventListener("click", () => {
     $("dlg-exit").close();
     openPerks();
   });
   $("btn-lang").addEventListener("click", () => {
-    state.lang = getLang() === "de" ? "en" : "de";
+    state.lang = home.lang = getLang() === "de" ? "en" : "de";
     setLang(state.lang);
     texts();
     draw();
     save();
   });
   $("btn-sound").addEventListener("click", () => {
-    state.muted = !isMuted();
+    state.muted = home.muted = !isMuted();
     setMuted(state.muted);
     drawSound();
     play("buy");
     save();
   });
   $("btn-exit-go").addEventListener("click", () => {
-    const next = exit(state);
+    const next = exit(home);
     if (!next) return;
     report(true);
-    state = next;
+    moment("first-exit");
+    home = state = next;
     fresh();
     $("dlg-exit").close();
     play("reborn");
@@ -826,7 +1131,7 @@ function wire() {
       return;
     }
     const keep = { lang: getLang(), muted: isMuted() || undefined };
-    state = newState();
+    home = state = newState();
     Object.assign(state, keep);
     fresh();
     $("log").textContent = "";
@@ -869,7 +1174,8 @@ function wire() {
       scene.start();
       last = performance.now();
       const events = [];
-      if (!state.reborn) welcomeBack(applyOffline(state, Date.now(), events));
+      // A challenge waits for you; your own company earned meanwhile.
+      if (!state.reborn && !state.ch) welcomeBack(applyOffline(state, Date.now(), events));
       handle(events);
       draw();
     }
@@ -889,14 +1195,17 @@ function start() {
   makeCharts();
   wire();
   const events = [];
-  const out = had && !state.reborn ? applyOffline(state, Date.now(), events) : null;
+  const out = had && !state.reborn && !state.ch ? applyOffline(state, Date.now(), events) : null;
   d = derive(state);
   lastStage = d.stage;
-  log("info", t(had ? "log.back" : "log.boot"));
+  log("info", t(state.ch ? "log.chal.back" : had ? "log.back" : "log.boot", { name: state.ch ? chalName(state.ch.id) : "" }));
+  if (!had) moment("game-start");
+  if (!state.ch && STAGE_MOMENTS[d.stage]) moment(STAGE_MOMENTS[d.stage]);
   handle(events);
   draw();
   scene.start();
   if (state.reborn) openPerks();
+  else if (state.ch?.won || state.ch?.lost) finishRun(false);
   else if (out) welcomeBack(out);
   // Achievements earned before Toki was listening (or outside Toki) count there too.
   setTimeout(() => state.ach.forEach(achieved), 2000);
@@ -907,13 +1216,16 @@ function start() {
 
 start();
 
+// For tests and debugging (e.g. with Playwright): the companies and a redraw.
+window.__localhost = { state: () => state, home: () => home, draw, save, finishRun };
+
 // Recording mode for promo videos: only with ?record=1 in the address (see record.js).
 if (new URLSearchParams(location.search).get("record") === "1") {
   import("./record.js").then((m) =>
     m.startRecording({
       getState: () => state,
       setState: (s) => {
-        state = s;
+        home = state = s;
       },
       fresh,
       draw,

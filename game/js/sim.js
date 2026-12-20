@@ -1,5 +1,8 @@
 // The game's rules, without any screen: the same code runs in the browser and in the tests.
-import { ACHIEVEMENTS, BASE_COOLING, BASE_POWER, COOLING, GROWTH, INCIDENTS, MILESTONE_STEP, MILESTONES, PERKS, POWER, STAFF, STAGES, TIERS, UPGRADES } from "./data.js";
+import {
+  ACHIEVEMENTS, BASE_COOLING, BASE_POWER, CHALLENGE_REWARDS, CHALLENGES, COOLING, DAILY, GROWTH, GUIDE, INCIDENTS, MILESTONE_STEP, MILESTONES, PERKS, POWER, RULES,
+  STAFF, STAGES, TIERS, UPGRADES,
+} from "./data.js";
 
 export const SAVE_VERSION = 1;
 /** Seconds the temperature needs to follow the load, and the uptime to forget an outage. */
@@ -28,6 +31,8 @@ const byId = (list) => Object.fromEntries(list.map((x) => [x.id, x]));
 const UPGRADE = byId(UPGRADES);
 const INCIDENT = byId(INCIDENTS);
 const PERK = byId(PERKS);
+const CHALLENGE = byId(CHALLENGES);
+export const challengeDef = (id) => CHALLENGE[id];
 export const incidentDef = (id) => INCIDENT[id];
 
 const counts = (list) => Object.fromEntries(list.map((x) => [x.id, 0]));
@@ -63,6 +68,12 @@ export function newState(now = Date.now()) {
     /** Broken cooling: { cool, left } */
     debuff: null,
     ach: [],
+    /** How far the first steps have come (GUIDE). */
+    guide: 0,
+    /** Challenges done (their rewards count in every life), the best time of each in ms, and the daily challenge. */
+    wins: [],
+    best: {},
+    daily: { day: 0, best: 0, won: 0, streak: 0 },
     stats: { clicks: 0, resolved: 0, failed: 0, auto: 0, streak: 0, bestStreak: 0, exits: 0, played: 0, runStart: now, speedrun: 0 },
     lastSeen: now,
   };
@@ -71,6 +82,7 @@ export function newState(now = Date.now()) {
 /** Every effect of upgrades and perks, multiplied (or added) together. */
 function effects(s) {
   const fx = { rev: 1, click: 1, draw: 1, cool: 1, rate: 1, time: 1, recover: 1, backups: false, mash: {}, tier: {}, away: 0, hours: OFFLINE_HOURS };
+  const win = winFx(s);
   for (const id of s.up) {
     const def = UPGRADE[id];
     const u = def?.fx;
@@ -78,18 +90,30 @@ function effects(s) {
     for (const k of ["rev", "click", "draw", "cool", "rate", "time", "recover"]) if (u[k]) fx[k] *= u[k];
     if (u.backups) fx.backups = true;
     if (u.mash) for (const k in u.mash) fx.mash[k] = (fx.mash[k] ?? 1) * u.mash[k];
-    if (u.tier) fx.tier[def.tier] = (fx.tier[def.tier] ?? 1) * u.tier;
+    if (u.tier) fx.tier[def.tier] = (fx.tier[def.tier] ?? 1) * u.tier * win.tier;
     if (u.away) fx.away += u.away;
     if (u.hours) fx.hours = Math.max(fx.hours, u.hours);
   }
   const p = s.perks;
   fx.time *= 1 + PERK.runbooks.per * (p.runbooks ?? 0);
-  fx.reward = 1 + PERK.bonus.per * (p.bonus ?? 0);
+  fx.reward = (1 + PERK.bonus.per * (p.bonus ?? 0)) * win.reward;
   fx.away += PERK.nightshift.per * (p.nightshift ?? 0);
   fx.price = 1 - PERK.discount.per * (p.discount ?? 0);
   fx.upPrice = 1 - PERK.notes.per * (p.notes ?? 0);
   fx.share = shareBonus(s);
   if (p.holiday) fx.hours += PERK.holiday.values[p.holiday - 1];
+  fx.hours += win.hours;
+  fx.away += win.away;
+  fx.rev *= win.rev;
+  fx.ops = win.ops;
+  fx.sla = win.sla;
+  // A challenge's rules.
+  for (const r of rulesOf(s)) {
+    if (RULES[r].rate) fx.rate *= RULES[r].rate;
+    if (RULES[r].time) fx.time *= RULES[r].time;
+    if (RULES[r].cool) fx.cool *= RULES[r].cool;
+    if (RULES[r].warm) fx.warm = (fx.warm ?? 0) + RULES[r].warm;
+  }
   fx.outage = 1 - PERK.insurance.per * (p.insurance ?? 0);
   fx.compound = PERK.compound.per ** (p.compound ?? 0);
   fx.luck = 1 + (p.luck ?? 0);
@@ -100,7 +124,38 @@ function effects(s) {
 }
 
 /** What one stock option adds to the income. */
-export const shareBonus = (s) => SHARE_BONUS + PERK.dividends.per * (s.perks.dividends ?? 0);
+export const shareBonus = (s) => SHARE_BONUS + PERK.dividends.per * (s.perks.dividends ?? 0) + winFx(s).share;
+
+// ----- Challenges: rules for a company of their own, and rewards for your own -----
+
+/** The rules of the challenge this company plays (none for your own company). */
+export const rulesOf = (s) => s.ch?.rules ?? [];
+export const hasRule = (s, r) => rulesOf(s).includes(r);
+/** What the challenges you have done give, all together. */
+export function winFx(s) {
+  const w = { growth: GROWTH.hw, reward: 1, ops: 1, rev: 1, away: 0, hours: 0, share: 0, tier: 1, sla: 1 };
+  for (const id of s.wins ?? []) {
+    const r = CHALLENGE_REWARDS[id];
+    if (!r) continue;
+    if (r.growth) w.growth = Math.min(w.growth, r.growth);
+    for (const k of ["reward", "ops", "rev", "tier", "sla"]) if (r[k]) w[k] *= r[k];
+    for (const k of ["away", "hours", "share"]) if (r[k]) w[k] += r[k];
+  }
+  return w;
+}
+/** Whether the rules allow buying this. */
+export function allowed(s, kind, id) {
+  for (const r of rulesOf(s)) {
+    const R = RULES[r];
+    if (R.only && kind === "hw" && id !== R.only) return false;
+    if (R.noStaff && kind === "st") return false;
+  }
+  return true;
+}
+/** How much more each one of a kind costs than the one before. */
+export const growthOf = (s, kind) => (kind === "hw" ? winFx(s).growth : GROWTH[kind]);
+/** Everything costs this many times as much under the rules. */
+const ruleprice = (s) => rulesOf(s).reduce((m, r) => m * (RULES[r].price ?? 1), 1);
 
 /** How much each machine of a kind earns more, by how many you own (×2 per milestone). */
 export function milestoneMult(count) {
@@ -123,10 +178,10 @@ export function topTier(s) {
 }
 
 /** What customers pay for your uptime: a bonus for many nines, much less below 99%. */
-export function slaMult(uptime) {
-  if (uptime >= 0.99999) return 1.5;
-  if (uptime >= 0.9999) return 1.3;
-  if (uptime >= 0.999) return 1.15;
+export function slaMult(uptime, boost = 1) {
+  if (uptime >= 0.99999) return 1 + 0.5 * boost;
+  if (uptime >= 0.9999) return 1 + 0.3 * boost;
+  if (uptime >= 0.999) return 1 + 0.15 * boost;
   if (uptime >= 0.99) return 1;
   return Math.max(0.5, 1 - ((0.99 - uptime) / 0.09) * 0.5);
 }
@@ -162,11 +217,12 @@ export function derive(s) {
   // More machines than power: the breaker trips again and again, and it gets worse fast.
   const powerFactor = load <= 1 ? 1 : 1 / (load * load);
   const coolLoad = Math.min(draw, powerCap) / coolCap;
-  const targetTemp = Math.min(95, 20 + 15 * coolLoad);
+  const targetTemp = Math.min(95, 20 + (fx.warm ?? 0) + 15 * coolLoad);
   const thermalFactor = thermal(s.temp);
 
   let ops = 0;
   for (const p of STAFF) ops += s.st[p.id] * p.ops;
+  ops *= fx.ops;
   const tier = topTier(s);
   const opsNeeded = 2 * 2.5 ** tier;
   const coverage = Math.min(1, ops / opsNeeded);
@@ -178,7 +234,7 @@ export function derive(s) {
   if (s.outage > 0) avail = 0;
 
   const structural = baseRev * fx.rev * fx.compound * (1 + fx.share * s.shares) * powerFactor;
-  const sla = slaMult(s.uptime);
+  const sla = slaMult(s.uptime, fx.sla);
   /** Income without the incident or spike of the moment */
   const nominal = structural * thermalFactor * sla;
   /** Income once the temperature has settled, for the time you are away */
@@ -209,37 +265,36 @@ function earn(s, amount) {
 
 /** What you pay of the list price: hardware gets cheaper with the discount perk, staff with the headhunter. */
 export function priceMult(s, kind) {
-  if (kind === "hw") return 1 - PERK.discount.per * (s.perks.discount ?? 0);
-  if (kind === "st") return 1 - PERK.headhunter.per * (s.perks.headhunter ?? 0);
-  return 1;
+  if (kind === "hw") return (1 - PERK.discount.per * (s.perks.discount ?? 0)) * ruleprice(s);
+  if (kind === "st") return (1 - PERK.headhunter.per * (s.perks.headhunter ?? 0)) * ruleprice(s);
+  return ruleprice(s);
 }
 
-/** The price of the next n of something you own `owned` of. */
-export function costFor(kind, id, owned, n = 1, mult = 1) {
+/** The price of the next n of something you own `owned` of (g: how much dearer each one gets). */
+export function costFor(kind, id, owned, n = 1, mult = 1, g = GROWTH[kind]) {
   const item = KINDS[kind].find((x) => x.id === id);
-  const g = GROWTH[kind];
   return item.cost * mult * g ** owned * ((g ** n - 1) / (g - 1));
 }
 /** How many you can pay for right now. */
-export function maxAffordable(kind, id, owned, money, mult = 1) {
+export function maxAffordable(kind, id, owned, money, mult = 1, g = GROWTH[kind]) {
   const item = KINDS[kind].find((x) => x.id === id);
-  const g = GROWTH[kind];
   const first = item.cost * mult * g ** owned;
   if (money < first) return 0;
   const n = Math.floor(Math.log(1 + (money * (g - 1)) / first) / Math.log(g));
   // Rounding can be off by one at the edge.
-  return costFor(kind, id, owned, n, mult) <= money ? n : Math.max(0, n - 1);
+  return costFor(kind, id, owned, n, mult, g) <= money ? n : Math.max(0, n - 1);
 }
 
 /** Buys up to n (or as many as the money allows for "max"); returns how many it bought. */
 export function buy(s, kind, id, n = 1, now = Date.now()) {
-  if (!KINDS[kind]?.some((x) => x.id === id)) return 0;
+  if (!KINDS[kind]?.some((x) => x.id === id) || !allowed(s, kind, id)) return 0;
   const owned = s[kind][id];
   const mult = priceMult(s, kind);
-  const can = maxAffordable(kind, id, owned, s.money, mult);
+  const g = growthOf(s, kind);
+  const can = maxAffordable(kind, id, owned, s.money, mult, g);
   const want = n === "max" ? can : Math.min(n, can);
   if (want < 1 || (n !== "max" && want < n)) return 0;
-  s.money -= costFor(kind, id, owned, want, mult);
+  s.money -= costFor(kind, id, owned, want, mult, g);
   s[kind][id] += want;
   // The first hyperscale region of this run: the time since the run began, if it's a record.
   if (kind === "hw" && id === "region" && owned === 0) {
@@ -256,7 +311,7 @@ export function sellValue(s, kind, id, n = 1) {
   const owned = s[kind]?.[id] ?? 0;
   const k = Math.min(n, owned);
   if (k < 1) return 0;
-  return costFor(kind, id, owned - k, k, priceMult(s, kind)) * SELL_BACK;
+  return costFor(kind, id, owned - k, k, priceMult(s, kind), growthOf(s, kind)) * SELL_BACK;
 }
 /**
  * Sells up to n (or all of them for "max"); returns how many it sold. The money from a sale is
@@ -274,17 +329,17 @@ export function sell(s, kind, id, n = 1) {
 
 /** Whether an upgrade is on offer: a machine's upgrades once you own enough of it, the others once you could nearly pay for them. */
 export function upgradeOffered(s, u) {
-  if (s.up.includes(u.id)) return false;
+  if (s.up.includes(u.id) || hasRule(s, "frozen")) return false;
   if (u.after && !s.up.includes(u.after)) return false;
   return u.tier ? s.hw[u.tier] >= u.need : s.runEarned >= u.cost * 0.2;
 }
 
 /** What an upgrade costs you (less with the old notes). */
-export const upgradeCost = (s, u) => u.cost * (1 - PERK.notes.per * (s.perks.notes ?? 0));
+export const upgradeCost = (s, u) => u.cost * (1 - PERK.notes.per * (s.perks.notes ?? 0)) * ruleprice(s);
 
 export function buyUpgrade(s, id) {
   const u = UPGRADE[id];
-  if (!u || s.up.includes(id) || s.money < upgradeCost(s, u)) return false;
+  if (!u || s.up.includes(id) || s.money < upgradeCost(s, u) || hasRule(s, "frozen")) return false;
   if (u.tier && s.hw[u.tier] < u.need) return false;
   if (u.after && !s.up.includes(u.after)) return false;
   s.money -= upgradeCost(s, u);
@@ -423,6 +478,11 @@ function fail(s, def, rng, ev) {
   s.stats.failed++;
   schedule(s, rng, d.fx);
   ev.push({ type: "failed", id: def.id, lost, outage: f.outage ?? 0 });
+  // One strike: the customer of this challenge walks away.
+  if (hasRule(s, "sla") && s.ch && !s.ch.won && !s.ch.lost) {
+    s.ch.lost = true;
+    ev.push({ type: "challenge-lost", id: s.ch.id });
+  }
 }
 
 /** The player presses a button of the incident (option: which one, for a choice). */
@@ -487,6 +547,8 @@ function checkAchievements(s, d, ev) {
 
 /** Moves the game on by dt seconds. Events (incidents, achievements) are added to ev. */
 export function tick(s, dt, rng = Math.random, ev = []) {
+  // A challenge that is over waits for its result to be read: nothing moves.
+  if (s.ch && (s.ch.won || s.ch.lost)) return derive(s);
   if (s.outage > 0) {
     s.outage = Math.max(0, s.outage - dt);
     if (s.outage === 0) ev.push({ type: "recovered" });
@@ -526,7 +588,154 @@ export function tick(s, dt, rng = Math.random, ev = []) {
     if (s.stats.streak > s.stats.bestStreak) s.stats.bestStreak = s.stats.streak;
   }
   checkAchievements(s, d, ev);
+  checkGuide(s, ev);
+  if (s.ch) {
+    s.ch.time += dt;
+    if (s.runEarned >= s.ch.goal) {
+      s.ch.won = true;
+      ev.push({ type: "challenge-won", id: s.ch.id, time: s.ch.time });
+    }
+  }
   return d;
+}
+
+// ----- The first steps -----
+
+/** Whether a step of the first steps is done. */
+export function guideDone(s, step) {
+  switch (step.id) {
+    case "click": return s.stats.clicks >= step.need;
+    case "pi":
+    case "pis": return s.hw.pi >= step.need;
+    case "power": return POWER.some((p) => s.pw[p.id] > 0);
+    case "cool": return COOLING.some((c) => s.cl[c.id] > 0);
+    case "laptop": return s.hw.laptop > 0;
+    case "alert": return s.stats.resolved > 0;
+    case "upgrade": return s.up.length > 0;
+    case "intern": return STAFF.some((p) => s.st[p.id] > 0);
+    case "tower": return s.hw.tower > 0;
+    default: return true;
+  }
+}
+/** Done steps pay their thank-you, one after the other. */
+function checkGuide(s, ev) {
+  while (s.guide < GUIDE.length && guideDone(s, GUIDE[s.guide])) {
+    const step = GUIDE[s.guide];
+    earn(s, step.reward);
+    s.guide++;
+    ev.push({ type: "guide", id: step.id, reward: step.reward, done: s.guide >= GUIDE.length });
+  }
+}
+
+// ----- Challenges -----
+
+/** The UTC day a time is in, counted from 1970: the daily challenge changes at 00:00 UTC. */
+export const dayNumber = (now = Date.now()) => Math.floor(now / 86_400_000);
+/** A random source from a number: the same number gives the same row of numbers. */
+function seeded(state) {
+  let a = state >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), a | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+/** The daily challenge of a day: two rules and a goal, the same for everyone. */
+export function dailyOf(day) {
+  const rng = seeded(Math.imul(day, 2654435761) ^ 0x9e3779b9);
+  for (let i = 0; i < 3; i++) rng();
+  const pool = [...DAILY.pool];
+  const rules = [];
+  while (rules.length < 2) rules.push(pool.splice(Math.floor(rng() * pool.length), 1)[0]);
+  rules.sort((a, b) => DAILY.pool.indexOf(a) - DAILY.pool.indexOf(b));
+  const want = rules.reduce((g, r) => g * (DAILY.weight[r] ?? 1), DAILY.goal);
+  const goal = [...DAILY.round].reverse().find((g) => g <= want * 1.0001) ?? DAILY.round[0];
+  return { day, rules, goal, seed: Math.floor(rng() * 4294967296) };
+}
+/** The random source of a daily challenge: everyone gets the same alerts, saved with the game. */
+export function runRng(s) {
+  if (!s.ch || s.ch.id !== "daily") return Math.random;
+  return () => {
+    const next = seeded(s.ch.rng)();
+    s.ch.rng = (s.ch.rng + 0x6d2b79f5) >>> 0;
+    return next;
+  };
+}
+/** Lifetime counters a challenge company shares with your own (for achievements). */
+const SHARED = ["clicks", "resolved", "failed", "auto"];
+const SETTINGS = ["lang", "buyMode", "muted"];
+
+/**
+ * Starts a challenge next to your own company: a new company in the bedroom with the rules, and
+ * nothing from your other lives. Your own company waits, and runs as if the game were closed.
+ */
+export function startChallenge(home, id, now = Date.now()) {
+  if (home.run || home.reborn || home.ch) return null;
+  let ch;
+  if (id === "daily") {
+    const day = dailyOf(dayNumber(now));
+    ch = { id, rules: day.rules, goal: day.goal, day: day.day, rng: day.seed };
+  } else if (CHALLENGE[id]) {
+    ch = { id, rules: [...CHALLENGE[id].rules], goal: CHALLENGE[id].goal };
+  } else return null;
+  const r = newState(now);
+  r.ch = { ...ch, time: 0, won: false, lost: false };
+  r.guide = GUIDE.length;
+  r.ach = [...home.ach];
+  for (const k of SHARED) r.stats[k] = home.stats[k];
+  for (const k of SETTINGS) if (home[k] != null) r[k] = home[k];
+  // Your own company: the time away starts now.
+  home.lastSeen = now;
+  home.run = r;
+  home.tries = (home.tries ?? 0) + 1;
+  return r;
+}
+
+/**
+ * Ends the challenge (done, failed or given up) and goes back to your own company: records,
+ * rewards and the daily challenge's fee. The time away is for the caller (applyOffline).
+ */
+export function endChallenge(home) {
+  const r = home.run;
+  if (!r) return null;
+  home.run = null;
+  for (const k of SHARED) home.stats[k] = Math.max(home.stats[k], r.stats[k]);
+  home.stats.played += r.stats.played;
+  for (const a of r.ach) if (!home.ach.includes(a) && ACHIEVEMENTS.includes(a)) home.ach.push(a);
+  for (const k of SETTINGS) if (r[k] != null) home[k] = r[k];
+  const c = r.ch;
+  const out = { id: c.id, rules: c.rules, goal: c.goal, won: c.won, lost: c.lost, time: c.time };
+  if (!c.won) return out;
+  const ms = Math.max(1, Math.round(c.time * 1000));
+  out.ms = ms;
+  if (c.id === "daily") {
+    const d = home.daily;
+    if (d.day !== c.day) {
+      d.day = c.day;
+      d.best = 0;
+    }
+    out.record = !d.best || ms < d.best;
+    if (out.record) d.best = ms;
+    out.best = d.best;
+    out.day = c.day;
+    out.first = d.won !== c.day;
+    if (out.first) {
+      d.streak = d.won === c.day - 1 ? d.streak + 1 : 1;
+      d.won = c.day;
+      // A consulting fee: half an hour of what your own company earns.
+      out.fee = Math.max(100, DAILY.fee * derive(home).nominal);
+      earn(home, out.fee);
+    }
+    out.streak = d.streak;
+  } else {
+    out.record = !home.best[c.id] || ms < home.best[c.id];
+    if (out.record) home.best[c.id] = ms;
+    out.best = home.best[c.id];
+    out.first = !home.wins.includes(c.id);
+    if (out.first) home.wins.push(c.id);
+  }
+  return out;
 }
 
 /**
@@ -585,23 +794,31 @@ export function beginRun(s, now = Date.now()) {
  * achievements and records. The new life starts with beginRun.
  */
 export function exit(s, now = Date.now()) {
-  if (!canExit(s)) return null;
+  if (!canExit(s) || s.run || s.ch) return null;
   const fresh = newState(now);
   fresh.shares = s.shares + exitShares(s);
   fresh.perks = { ...s.perks };
   fresh.totalEarned = s.totalEarned;
   fresh.ach = [...s.ach];
   fresh.stats = { ...fresh.stats, clicks: s.stats.clicks, resolved: s.stats.resolved, failed: s.stats.failed, auto: s.stats.auto, bestStreak: s.stats.bestStreak, exits: s.stats.exits + 1, played: s.stats.played, speedrun: s.stats.speedrun };
-  for (const k of ["lang", "buyMode", "muted", "botOff"]) if (s[k] != null) fresh[k] = s[k];
+  for (const k of ["lang", "buyMode", "muted", "botOff", "tries", "chOpen"]) if (s[k] != null) fresh[k] = s[k];
+  fresh.guide = s.guide;
+  fresh.wins = [...s.wins];
+  fresh.best = { ...s.best };
+  fresh.daily = { ...s.daily };
   fresh.reborn = true;
   return fresh;
 }
 
 // ----- Saving -----
 
+/** A state as plain data. Your own company's time away goes on while a challenge runs. */
+function pack(s, now) {
+  const { incident, run, ...rest } = s;
+  return { ...rest, lastSeen: run ? s.lastSeen : now, ...(run ? { run: pack(run, now) } : {}) };
+}
 export function serialize(s, now = Date.now()) {
-  const { incident, ...rest } = s;
-  return JSON.stringify({ ...rest, lastSeen: now });
+  return JSON.stringify(pack(s, now));
 }
 
 const num = (v, fallback, min = 0, max = Infinity) => (typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback);
@@ -648,5 +865,27 @@ export function deserialize(text, now = Date.now()) {
   if (o.muted === true) s.muted = true;
   if (o.botOff === true) s.botOff = true;
   if (o.reborn === true) s.reborn = true;
+  // The first steps: a save from before them is past them once it has grown a little.
+  s.guide = Number.isInteger(o.guide) ? Math.min(GUIDE.length, Math.max(0, o.guide)) : s.totalEarned > 2e4 || s.stats.exits > 0 ? GUIDE.length : 0;
+  if (Array.isArray(o.wins)) s.wins = CHALLENGES.map((c) => c.id).filter((id) => o.wins.includes(id));
+  if (o.best && typeof o.best === "object") for (const c of CHALLENGES) if (num(o.best[c.id], 0) >= 1) s.best[c.id] = Math.round(o.best[c.id]);
+  if (o.daily && typeof o.daily === "object") for (const k of ["day", "best", "won", "streak"]) s.daily[k] = Math.floor(num(o.daily[k], 0));
+  if (num(o.tries, 0) > 0) s.tries = Math.floor(o.tries);
+  if (o.chOpen === true) s.chOpen = true;
+  if (o.ch && typeof o.ch === "object") {
+    const c = o.ch;
+    const rules = Array.isArray(c.rules) ? c.rules.filter((r) => RULES[r]) : [];
+    if ((c.id === "daily" || CHALLENGE[c.id]) && rules.length && num(c.goal, 0) > 0) {
+      s.ch = { id: c.id, rules, goal: c.goal, time: num(c.time, 0), won: c.won === true, lost: c.lost === true };
+      if (c.id === "daily") Object.assign(s.ch, { day: Math.floor(num(c.day, 0)), rng: Math.floor(num(c.rng, 1)) >>> 0 });
+      s.guide = GUIDE.length;
+      s.wins = [];
+    }
+  }
+  // A challenge in progress, next to your own company.
+  if (!s.ch && o.run && typeof o.run === "object" && !Array.isArray(o.run)) {
+    const r = deserialize({ ...o.run, run: null }, now);
+    if (r.ch) s.run = r;
+  }
   return s;
 }

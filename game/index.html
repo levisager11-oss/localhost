@@ -31,10 +31,19 @@
     </div>
     <div class="tools">
       <span class="chip" id="away-chip"><span class="ico" data-icon="moon"></span><span id="away"></span></span>
-      <button id="btn-exit" class="btn" type="button" data-t="top.exit"></button>
+      <button id="btn-chal" class="btn" type="button" hidden><span class="ico" data-icon="flag"></span><span class="label" data-t="top.chal"></span></button>
+      <button id="btn-exit" class="btn" type="button" hidden><span class="long" data-t="top.exit"></span><span class="short" data-t="top.exit.short"></span></button>
       <button id="btn-stats" class="btn" type="button" data-t="top.stats"></button>
-      <button id="btn-lang" class="btn" type="button" data-t="top.lang"></button>
+      <button id="btn-lang" class="btn" type="button"><span class="long" data-t="top.lang"></span><span class="short" data-t="top.lang.short"></span></button>
       <button id="btn-sound" class="btn square" type="button"></button>
+    </div>
+    <div class="runbar" id="runbar" hidden>
+      <span class="badge chal"><span class="ico" data-icon="flag"></span><span id="run-kind"></span></span>
+      <strong id="run-name"></strong>
+      <span class="rules" id="run-rules"></span>
+      <span class="goal"><span class="meter" aria-hidden="true"><i id="run-bar"></i></span><span id="run-goal"></span></span>
+      <span class="clock" id="run-time"></span>
+      <button type="button" class="btn small" id="btn-giveup" data-t="run.giveup"></button>
     </div>
   </header>
 
@@ -80,6 +89,19 @@
       <section class="panel" id="p-alerts" aria-labelledby="h-alerts">
         <h2 id="h-alerts" data-t="panel.alerts"></h2>
         <div id="alerts" aria-live="assertive"></div>
+        <div id="guide" class="guide" hidden>
+          <span class="badge step" id="guide-step"></span>
+          <h3 id="guide-title"></h3>
+          <p id="guide-text"></p>
+          <div class="guide-row">
+            <span class="meter" id="guide-meter" aria-hidden="true"><i id="guide-bar"></i></span>
+            <span class="sub" id="guide-count"></span>
+          </div>
+          <div class="actions start">
+            <button type="button" class="btn primary" id="btn-guide-go" data-t="guide.go"></button>
+            <span class="sub reward" id="guide-reward"></span>
+          </div>
+        </div>
         <div id="effects"></div>
       </section>
       <section class="panel" id="p-log" aria-labelledby="h-log">
@@ -110,6 +132,7 @@
         <label class="switch" id="bot" hidden><input type="checkbox" id="bot-on" role="switch"><span data-t="shop.bot"></span></label>
       </div>
       <p class="sub" id="shop-note" hidden></p>
+      <p class="sub rule-note" id="rule-note" hidden></p>
       <div id="shop" class="scroll" role="tabpanel"></div>
     </section>
   </main>
@@ -132,6 +155,9 @@
     <p id="reborn-balance" class="strong"></p>
     <p id="reborn-bonus"></p>
     <ul id="perks"></ul>
+    <h3><span data-t="wins.title"></span> <small id="wins-count"></small></h3>
+    <p class="sub" id="wins-none"></p>
+    <ul id="wins"></ul>
     <div class="actions">
       <button type="button" class="btn primary" id="btn-reborn-go"></button>
     </div>
@@ -158,6 +184,28 @@
     <p id="offline-capped" hidden></p>
     <div class="actions">
       <button type="button" class="btn primary" data-close data-t="ok"></button>
+    </div>
+  </dialog>
+
+  <dialog id="dlg-chal" aria-labelledby="h-chal">
+    <h2 id="h-chal" tabindex="-1" data-t="chal.title"></h2>
+    <p data-t="chal.intro"></p>
+    <div class="daily item" id="daily"></div>
+    <ul id="chals"></ul>
+    <div class="actions">
+      <button type="button" class="btn primary" data-close data-t="close"></button>
+    </div>
+  </dialog>
+
+  <dialog id="dlg-result" aria-labelledby="h-result">
+    <h2 id="h-result" tabindex="-1"></h2>
+    <p id="result-body" class="strong"></p>
+    <p id="result-record"></p>
+    <p id="result-reward" class="reward-line" hidden></p>
+    <p id="result-away"></p>
+    <div class="actions">
+      <button type="button" class="btn" id="btn-again" data-t="result.again"></button>
+      <button type="button" class="btn primary" data-close data-t="result.back"></button>
     </div>
   </dialog>
 

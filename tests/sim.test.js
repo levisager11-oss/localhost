@@ -389,7 +389,10 @@ test("toki.json lists the game's achievements and boards", () => {
     assert.equal(a.description_de, TEXTS.de[`ach.${a.id}.desc`]);
     assert.equal(a.icon, ACHIEVEMENT_ICONS[a.id]);
   }
-  assert.deepEqual(toki.boards.map((b) => b.id), ["", "streak", "speedrun"]);
+  assert.deepEqual(toki.boards.map((b) => b.id), ["", "streak", "speedrun", "daily", ...CHALLENGES.map((c) => c.id)]);
+  assert.ok(toki.boards.length <= 11, "the main list and at most 10 more");
+  for (const b of toki.boards.slice(3)) assert.ok(b.score_order === "low" && b.score_format === "time" && b.name.length <= 40 && b.name_de.length <= 40, b.id);
+  assert.equal(toki.boards.find((b) => b.id === "daily").day_list, true);
   assert.equal(toki.folder, "game");
   assert.match(toki.slug, /^[a-z0-9]+(-[a-z0-9]+)*$/);
 });
@@ -513,4 +516,228 @@ test("selling gives back half, and doesn't count as income", () => {
   buy(s, "hw", "laptop", 10);
   sell(s, "hw", "laptop", 10);
   assert.ok(s.money < m);
+});
+
+// ----- Challenges, the daily challenge and the first steps -----
+
+import { CHALLENGES, CHALLENGE_REWARDS, DAILY, GUIDE, RULES } from "../game/js/data.js";
+import { allowed, dailyOf, dayNumber, endChallenge, growthOf, guideDone, runRng, shareBonus, startChallenge } from "../game/js/sim.js";
+
+test("a challenge is a company of its own, with rules, next to yours", () => {
+  const home = newState(0);
+  home.money = 5e6;
+  home.runEarned = home.totalEarned = 1e8;
+  home.hw.rack = 5;
+  home.shares = 300;
+  home.perks = { seed: 2 };
+  home.ach = ["hello-world"];
+  home.stats.clicks = 50;
+  const run = startChallenge(home, "pi-cluster", 1000);
+  assert.ok(run && home.run === run);
+  assert.equal(startChallenge(home, "heatwave", 1000), null, "one at a time");
+  // Nothing from your other lives comes along.
+  assert.equal(run.money, 0);
+  assert.equal(run.shares, 0);
+  assert.deepEqual(run.perks, {});
+  assert.equal(run.hw.rack, 0);
+  assert.equal(run.stats.clicks, 50, "lifetime counters go on, for the achievements");
+  assert.equal(run.guide, GUIDE.length);
+  // Only Raspberry Pis.
+  run.money = 1e6;
+  assert.equal(buy(run, "hw", "laptop", 1), 0);
+  assert.equal(allowed(run, "hw", "laptop"), false);
+  assert.equal(buy(run, "hw", "pi", 1), 1);
+  // The clock runs with the game, and the goal ends it.
+  run.nextIncident = 1e9;
+  tick(run, 2, fixed(0.5));
+  assert.ok(Math.abs(run.ch.time - 2) < 1e-9);
+  run.runEarned = run.ch.goal;
+  const ev = [];
+  tick(run, 0.5, fixed(0.5), ev);
+  assert.ok(ev.some((e) => e.type === "challenge-won"));
+  const money = run.money;
+  tick(run, 10, fixed(0.5));
+  assert.equal(run.money, money, "nothing moves once it is over");
+  // Back home: the record, the reward, and nothing lost.
+  const sum = endChallenge(home);
+  assert.equal(home.run, null);
+  assert.equal(sum.won, true);
+  assert.equal(sum.first, true);
+  assert.equal(sum.ms, 2500);
+  assert.deepEqual(home.wins, ["pi-cluster"]);
+  assert.equal(home.best["pi-cluster"], 2500);
+  assert.equal(home.hw.rack, 5);
+  assert.equal(home.money, 5e6);
+  assert.equal(home.shares, 300);
+  assert.ok(home.stats.clicks >= 50);
+  // A slower second try keeps the record and gives no second reward.
+  const again = startChallenge(home, "pi-cluster", 2000);
+  again.ch.time = 99;
+  again.ch.won = true;
+  const sum2 = endChallenge(home);
+  assert.equal(sum2.record, false);
+  assert.equal(sum2.first, false);
+  assert.equal(home.best["pi-cluster"], 2500);
+  assert.deepEqual(home.wins, ["pi-cluster"]);
+});
+
+test("every rule bites, and every reward helps your own company", () => {
+  const rules = (r) => ({ ...newState(0), ch: { id: "x", rules: [r], goal: 1e9, time: 0 } });
+  const base = newState(0);
+  base.hw.laptop = 2;
+  assert.ok(derive({ ...rules("heat"), hw: base.hw }).targetTemp > derive(base).targetTemp + 10);
+  assert.equal(derive(rules("storm")).fx.rate, 3);
+  assert.equal(priceMult(rules("winter"), "hw"), 3);
+  assert.equal(priceMult(rules("winter"), "cl"), 3);
+  const solo = rules("solo");
+  solo.money = 1e6;
+  assert.equal(buy(solo, "st", "intern", 1), 0);
+  const frozen = rules("frozen");
+  frozen.money = frozen.runEarned = 1e6;
+  assert.equal(upgradeOffered(frozen, UPGRADES[0]), false);
+  assert.equal(buyUpgrade(frozen, UPGRADES[0].id), false);
+  // One strike: a failed alert ends it.
+  const sla = rules("sla");
+  sla.incident = { id: "vacuum", left: 0.1, total: 10, clicks: 0, need: 1 };
+  const ev = [];
+  tick(sla, 0.5, fixed(0.99), ev);
+  assert.ok(sla.ch.lost && ev.some((e) => e.type === "challenge-lost"));
+  for (const r of Object.keys(RULES)) assert.ok(DAILY.pool.includes(r), r);
+
+  // Rewards: only in your own company, never in a challenge.
+  const s = newState(0);
+  s.hw.laptop = 10;
+  s.shares = 100;
+  const before = derive(s);
+  s.wins = CHALLENGES.map((c) => c.id);
+  const after = derive(s);
+  assert.ok(Math.abs(after.fx.rev / before.fx.rev - 2) < 1e-9, "district heating");
+  assert.equal(growthOf(s, "hw"), CHALLENGE_REWARDS["pi-cluster"].growth);
+  assert.ok(costFor("hw", "pi", 100, 1, 1, growthOf(s, "hw")) < costFor("hw", "pi", 100) / 5);
+  assert.ok(Math.abs(shareBonus(s) - 0.025) < 1e-12);
+  assert.equal(after.awayHours, before.awayHours + 24);
+  assert.equal(slaMult(1, 2), 2);
+  assert.equal(after.fx.ops, 2);
+  const run = startChallenge(s, "heatwave", 0);
+  assert.equal(derive(run).fx.rev, 1, "a challenge starts with nothing");
+  for (const c of CHALLENGES) {
+    assert.ok(CHALLENGE_REWARDS[c.id], c.id);
+    assert.ok(c.rules.every((r) => RULES[r]), c.id);
+    assert.ok(c.stars >= 1 && c.stars <= 3 && c.goal > 0, c.id);
+  }
+});
+
+test("the daily challenge is the same for everyone all day, and changes at midnight UTC", () => {
+  const day = dayNumber(Date.UTC(2026, 11, 20, 0, 0, 1));
+  assert.equal(dayNumber(Date.UTC(2026, 11, 20, 23, 59, 59)), day);
+  assert.equal(dayNumber(Date.UTC(2026, 11, 21, 0, 0, 0)), day + 1);
+  assert.deepEqual(dailyOf(day), dailyOf(day));
+  const seen = new Set();
+  for (let d = day; d < day + 60; d++) {
+    const x = dailyOf(d);
+    assert.equal(x.rules.length, 2);
+    assert.notEqual(x.rules[0], x.rules[1]);
+    assert.ok(DAILY.round.includes(x.goal));
+    seen.add(x.rules.join("+"));
+  }
+  assert.ok(seen.size > 10, "the rules change from day to day");
+  // Two players on the same day get the same alerts.
+  const a = startChallenge(newState(0), "daily", Date.UTC(2026, 11, 20, 9));
+  const b = startChallenge(newState(0), "daily", Date.UTC(2026, 11, 20, 18));
+  assert.deepEqual(a.ch, b.ch);
+  const ra = runRng(a);
+  const rb = runRng(b);
+  const rowA = [ra(), ra(), ra()];
+  assert.deepEqual([rb(), rb(), rb()], rowA);
+  // The row goes on after a save.
+  const back = deserialize(serialize({ ...newState(0), run: a }));
+  assert.equal(runRng(back.run)(), runRng(a)());
+});
+
+test("the daily challenge pays a fee once a day, and counts the days in a row", () => {
+  const home = newState(0);
+  home.hw.laptop = 10;
+  const now = Date.UTC(2026, 11, 20, 12);
+  const play = (time, at) => {
+    const run = startChallenge(home, "daily", at);
+    run.ch.time = time;
+    run.ch.won = true;
+    return endChallenge(home);
+  };
+  const first = play(300, now);
+  assert.ok(first.fee > 0 && first.first && first.record);
+  assert.equal(first.streak, 1);
+  const second = play(200, now + 1000);
+  assert.equal(second.fee, undefined, "the fee only once a day");
+  assert.equal(second.record, true);
+  assert.equal(home.daily.best, 200_000);
+  const next = play(400, now + 86_400_000);
+  assert.ok(next.fee > 0);
+  assert.equal(next.streak, 2);
+  assert.equal(next.record, true, "a new day, a new best");
+  const gap = play(400, now + 3 * 86_400_000);
+  assert.equal(gap.streak, 1);
+});
+
+test("a challenge survives a save, and an old save loads with the new things", () => {
+  const home = newState(0);
+  home.money = 77;
+  home.lastSeen = 500;
+  const run = startChallenge(home, "strict-sla", 500);
+  run.money = 123;
+  run.ch.time = 42;
+  run.incident = { id: "cat", left: 3, total: 10, clicks: 0, need: 5 };
+  const text = serialize(home, 9000);
+  const back = deserialize(text, 9000);
+  assert.equal(back.money, 77);
+  assert.equal(back.lastSeen, 500, "your company's time away goes on while a challenge runs");
+  assert.equal(back.run.money, 123);
+  assert.equal(back.run.ch.id, "strict-sla");
+  assert.deepEqual(back.run.ch.rules, ["sla"]);
+  assert.equal(back.run.ch.time, 42);
+  assert.equal(back.run.incident, null);
+  assert.deepEqual(back.run.wins, []);
+  // A save from version 1.1: no guide, no challenges. Far along: the first steps are behind it.
+  const old = deserialize(JSON.stringify({ money: 10, runEarned: 5e6, totalEarned: 5e6, hw: { pi: 20, rack: 2 }, stats: { exits: 0 } }), 0);
+  assert.equal(old.guide, GUIDE.length);
+  assert.deepEqual(old.wins, []);
+  assert.deepEqual(old.best, {});
+  assert.equal(old.run, undefined);
+  assert.equal(deserialize(JSON.stringify({ money: 3 }), 0).guide, 0, "a young save gets the first steps");
+  // Broken challenge data is dropped, the rest loads.
+  const broken = deserialize(JSON.stringify({ money: 5, wins: ["nope", "heatwave"], best: { heatwave: "fast" }, run: { ch: { id: "nope" } } }), 0);
+  assert.deepEqual(broken.wins, ["heatwave"]);
+  assert.deepEqual(broken.best, {});
+  assert.equal(broken.run, undefined);
+  // Selling the company keeps the challenge rewards and records.
+  const rich = newState(0);
+  rich.runEarned = 1e12;
+  rich.wins = ["heatwave"];
+  rich.best = { heatwave: 5000 };
+  rich.guide = GUIDE.length;
+  const next = exit(rich, 1);
+  assert.deepEqual(next.wins, ["heatwave"]);
+  assert.deepEqual(next.best, { heatwave: 5000 });
+  assert.equal(next.guide, GUIDE.length);
+});
+
+test("the first steps pay as they are done, one after the other", () => {
+  const s = newState(0);
+  s.nextIncident = 1e9;
+  const ev = [];
+  for (let i = 0; i < GUIDE[0].need; i++) click(s);
+  tick(s, 0.25, fixed(0.5), ev);
+  assert.equal(s.guide, 1);
+  assert.ok(ev.some((e) => e.type === "guide" && e.id === "click"));
+  s.hw.pi = 5;
+  s.pw.strip = 1;
+  tick(s, 0.25, fixed(0.5), ev);
+  assert.equal(GUIDE[s.guide].id, "cool", "pi, pis and power done together");
+  for (const step of GUIDE) assert.equal(typeof guideDone(newState(0), step), "boolean");
+  // Every step and every challenge has its texts.
+  for (const lang of ["en", "de"]) {
+    for (const step of GUIDE) for (const f of ["title", "text"]) assert.ok(TEXTS[lang][`guide.${step.id}.${f}`], `${lang} ${step.id}`);
+    for (const c of CHALLENGES) for (const f of ["name", "reward", "reward.desc"]) assert.ok(TEXTS[lang][`ch.${c.id}.${f}`], `${lang} ${c.id}`);
+    for (const r of Object.keys(RULES)) for (const f of ["", ".desc"]) assert.ok(TEXTS[lang][`rule.${r}${f}`], `${lang} ${r}`);
+  }
 });

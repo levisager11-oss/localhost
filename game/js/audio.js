@@ -88,6 +88,11 @@ const SOUNDS = {
     note(988, 0, 0.08, { type: "triangle", volume: 0.07 });
     note(1319, 0.08, 0.22, { type: "triangle", volume: 0.07 });
   },
+  won() {
+    [523, 659, 784, 1047].forEach((hz, i) => note(hz, i * 0.1, 0.12, { type: "triangle", volume: 0.07 }));
+    note(784, 0.45, 0.1, { type: "triangle", volume: 0.07 });
+    note(1047, 0.55, 0.35, { type: "triangle", volume: 0.08 });
+  },
   reborn() {
     [262, 330, 392, 523, 659, 784].forEach((hz, i) => note(hz, i * 0.09, 0.2, { type: "triangle", volume: 0.06 }));
   },

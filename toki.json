@@ -1,25 +1,28 @@
 {
   "title": "localhost",
   "slug": "localhost",
-  "description": "You start with a Raspberry Pi in your bedroom and end with a hyperscale datacenter (and then it goes on: under the sea, to the Moon, into the multiverse, to the end of time, and back home to 127.0.0.1). Buy machines, keep power and cooling in balance, and watch your uptime. Now and then an alert fires: a DDoS attack, a full disk, a deploy on Friday afternoon. Click it away in time, or everything goes down. Sell the company, be reborn, and keep upgrades for your next life. An idle game with no end, and jokes for everyone who has ever restarted a server.",
-  "description_de": "Du fängst mit einem Raspberry Pi im Kinderzimmer an und hörst mit einem Hyperscale-Rechenzentrum auf (und dann geht es weiter: unter das Meer, auf den Mond, ins Multiversum, ans Ende der Zeit und wieder nach Hause zu 127.0.0.1). Kauf Maschinen, halte Strom und Kühlung im Gleichgewicht und behalte deine Uptime im Auge. Ab und zu geht ein Alarm los: ein DDoS-Angriff, eine volle Festplatte, ein Deployment am Freitagnachmittag. Klick ihn rechtzeitig weg, sonst fällt alles aus. Verkauf die Firma, werde wiedergeboren und behalte Upgrades für dein nächstes Leben. Ein Idle-Spiel ohne Ende, mit Witzen für alle, die schon einmal einen Server neu gestartet haben.",
+  "description": "You start with a Raspberry Pi in your bedroom and end with a hyperscale datacenter (and then it goes on: under the sea, to the Moon, into the multiverse, to the end of time, and back home to 127.0.0.1). Buy machines, keep power and cooling in balance, and watch your uptime. Now and then an alert fires: a DDoS attack, a full disk, a deploy on Friday afternoon. Click it away in time, or everything goes down. Sell the company, be reborn, and keep upgrades for your next life. Play challenges with tough rules for rewards that last, and a new daily challenge every day. An idle game with no end, and jokes for everyone who has ever restarted a server.",
+  "description_de": "Du fängst mit einem Raspberry Pi im Kinderzimmer an und hörst mit einem Hyperscale-Rechenzentrum auf (und dann geht es weiter: unter das Meer, auf den Mond, ins Multiversum, ans Ende der Zeit und wieder nach Hause zu 127.0.0.1). Kauf Maschinen, halte Strom und Kühlung im Gleichgewicht und behalte deine Uptime im Auge. Ab und zu geht ein Alarm los: ein DDoS-Angriff, eine volle Festplatte, ein Deployment am Freitagnachmittag. Klick ihn rechtzeitig weg, sonst fällt alles aus. Verkauf die Firma, werde wiedergeboren und behalte Upgrades für dein nächstes Leben. Spiel Challenges mit harten Regeln für Belohnungen, die bleiben, und jeden Tag eine neue Tages-Challenge. Ein Idle-Spiel ohne Ende, mit Witzen für alle, die schon einmal einen Server neu gestartet haben.",
   "controls": "Mouse or touch: click the picture of your machines to handle requests, and the buttons to buy things and answer alerts. Keyboard: Space handles a request, 1 and 2 answer an alert.",
   "controls_de": "Maus oder Touch: Klick auf das Bild deiner Maschinen, um Anfragen zu bearbeiten, und auf die Knöpfe, um einzukaufen und Alarme zu beantworten. Tastatur: Die Leertaste bearbeitet eine Anfrage, 1 und 2 beantworten einen Alarm.",
   "category": "strategy",
   "engine": "HTML/JS",
-  "version": "1.1",
-  "update_title": "Beyond the universe",
+  "version": "2.0",
+  "update_title": "Challenge runs",
   "notes": [
-    "Seven new machines after the simulated universe: the multiverse, the end of time, behind reality, and finally back home to 127.0.0.1",
-    "The space machines cost more, so later lives no longer fly past in seconds",
-    "No end: new localhost versions, a milestone every 100 machines, and compound interest without a last level",
-    "More reincarnation upgrades and levels, nine new alerts, eleven new upgrades",
-    "Four new achievements replace four early ones"
+    "Challenges: seven companies with their own rules, played next to your own. Only Raspberry Pis, an alert storm, no staff, a heatwave, no upgrades, a funding winter, and one failed alert and you're out",
+    "Finish a challenge and your own company gets a reward for every life: hardware that gets dearer more slowly, double revenue, longer time away and more",
+    "A daily challenge: two rules, the same for everyone, new every day. Race the clock for today's list, and your company gets a consulting fee",
+    "Every challenge has its own list for the fastest time",
+    "New players are walked through their first steps, with a little money for each one",
+    "Fixed the dashboard on phones held sideways, and the buttons at the top on small phones"
   ],
   "folder": "game",
   "cover_image": "cover.gif",
   "screenshots": [
     "shots/1.png",
+    "shots/4.png",
+    "shots/5.png",
     "shots/2.png",
     "shots/3.png"
   ],
@@ -284,6 +287,63 @@
       "id": "speedrun",
       "name": "Fastest to a hyperscale region",
       "name_de": "Am schnellsten zur Hyperscale-Region",
+      "score_order": "low",
+      "score_format": "time"
+    },
+    {
+      "id": "daily",
+      "name": "Daily challenge (fastest)",
+      "name_de": "Tages-Challenge (am schnellsten)",
+      "score_order": "low",
+      "score_format": "time",
+      "day_list": true
+    },
+    {
+      "id": "pi-cluster",
+      "name": "Challenge: Pi cluster",
+      "name_de": "Challenge: Pi-Cluster",
+      "score_order": "low",
+      "score_format": "time"
+    },
+    {
+      "id": "alert-storm",
+      "name": "Challenge: Alert storm",
+      "name_de": "Challenge: Alarmsturm",
+      "score_order": "low",
+      "score_format": "time"
+    },
+    {
+      "id": "solo-founder",
+      "name": "Challenge: Solo founder",
+      "name_de": "Challenge: Alleingründer",
+      "score_order": "low",
+      "score_format": "time"
+    },
+    {
+      "id": "heatwave",
+      "name": "Challenge: Heatwave",
+      "name_de": "Challenge: Hitzewelle",
+      "score_order": "low",
+      "score_format": "time"
+    },
+    {
+      "id": "change-freeze",
+      "name": "Challenge: Change freeze",
+      "name_de": "Challenge: Change Freeze",
+      "score_order": "low",
+      "score_format": "time"
+    },
+    {
+      "id": "funding-winter",
+      "name": "Challenge: Funding winter",
+      "name_de": "Challenge: Finanzierungswinter",
+      "score_order": "low",
+      "score_format": "time"
+    },
+    {
+      "id": "strict-sla",
+      "name": "Challenge: Strict SLA",
+      "name_de": "Challenge: Strenges SLA",
       "score_order": "low",
       "score_format": "time"
     }
