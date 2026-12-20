@@ -275,3 +275,84 @@ export const ACHIEVEMENTS = [
   "yolo", "firefighter", "on-call-hero", "ipv6", "sleep", "home", "ten-oh", "exit",
   "into-orbit", "moon", "dyson", "simulation", "perk", "serial", "away", "carpal", "patched", "fleet",
 ];
+
+/**
+ * Challenges: a new company with rules, started next to your own (which runs on as if the game
+ * were closed). Nothing from your other lives comes along: no stock options, no reincarnation
+ * upgrades, no challenge rewards, so every record is fair. goal: money to earn in that company.
+ * Done once, a challenge gives its reward for good, in every life of your own company.
+ * stars: how hard it is (1 to 3). Ids are also the ids of the challenge's high-score list on Toki.
+ */
+export const CHALLENGES = [
+  { id: "pi-cluster", rules: ["pi"], goal: 3e4, stars: 1 },
+  { id: "alert-storm", rules: ["storm"], goal: 1e6, stars: 2 },
+  { id: "solo-founder", rules: ["solo"], goal: 1e7, stars: 2 },
+  { id: "heatwave", rules: ["heat"], goal: 1e6, stars: 2 },
+  { id: "change-freeze", rules: ["frozen"], goal: 1e6, stars: 2 },
+  { id: "funding-winter", rules: ["winter"], goal: 1e6, stars: 3 },
+  { id: "strict-sla", rules: ["sla"], goal: 1e6, stars: 3 },
+];
+
+/**
+ * What the rules do. only: the one machine you may buy. rate: alerts come this many times as often;
+ * time: with this share of the time to react. cool: cooling does this share of its job; warm: degrees
+ * warmer outside. price: everything costs this many times as much. noStaff: no staff. noUpgrades:
+ * no upgrades. oneStrike: a failed alert ends the challenge.
+ */
+export const RULES = {
+  pi: { only: "pi" },
+  storm: { rate: 3, time: 0.75 },
+  heat: { cool: 1 / 3, warm: 10 },
+  winter: { price: 3 },
+  solo: { noStaff: true },
+  frozen: { noUpgrades: true },
+  sla: { oneStrike: true },
+};
+
+/**
+ * What a challenge done gives your own company, in every life. growth: hardware prices rise by
+ * this much per machine instead of GROWTH.hw. reward: alerts you solve pay this many times as
+ * much. ops: staff count this many times. rev: income. away/hours: while the game is closed.
+ * share: added to what each stock option gives. tier: machine upgrades work this much better.
+ * sla: the uptime bonus is this many times as big.
+ */
+export const CHALLENGE_REWARDS = {
+  "pi-cluster": { growth: 1.13 },
+  "alert-storm": { reward: 2, ops: 2 },
+  heatwave: { rev: 2 },
+  "funding-winter": { share: 0.005 },
+  "solo-founder": { away: 0.15, hours: 24 },
+  "change-freeze": { tier: 1.5 },
+  "strict-sla": { sla: 2 },
+};
+
+/**
+ * The daily challenge: two rules from the pool, the same for everyone on a UTC day, and a goal
+ * that fits them. The list of the day on Toki is the fastest time.
+ */
+export const DAILY = {
+  pool: ["pi", "storm", "heat", "winter", "solo", "frozen", "sla"],
+  /** The goal: `goal`, times the weight of each rule that slows a company down, rounded down to one of `round`. */
+  goal: 1e5,
+  weight: { pi: 0.1, heat: 0.7, winter: 0.7, frozen: 0.7 },
+  round: [5e3, 1e4, 2e4, 5e4, 1e5],
+  /** What doing it the first time each day pays your own company: seconds of its income. */
+  fee: 1800,
+};
+
+/**
+ * The first steps of a new company, one at a time, each with a little money as thanks.
+ * go: where the shop shows what the step needs (tab and item).
+ */
+export const GUIDE = [
+  { id: "click", need: 10, reward: 15 },
+  { id: "pi", need: 2, reward: 20, go: { tab: "hw", id: "pi" } },
+  { id: "pis", need: 5, reward: 40, go: { tab: "hw", id: "pi" } },
+  { id: "power", reward: 40, go: { tab: "pw", id: "strip" } },
+  { id: "cool", reward: 60, go: { tab: "cl", id: "fan" } },
+  { id: "laptop", reward: 100, go: { tab: "hw", id: "laptop" } },
+  { id: "alert", reward: 150 },
+  { id: "upgrade", reward: 200, go: { tab: "up" } },
+  { id: "intern", reward: 500, go: { tab: "st", id: "intern" } },
+  { id: "tower", reward: 1000, go: { tab: "hw", id: "tower" } },
+];
