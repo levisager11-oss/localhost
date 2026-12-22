@@ -322,6 +322,13 @@ function drawTiles() {
 
 let alertKey = "";
 let flip = false;
+/**
+ * When the alert card last changed. On a phone it comes up over the picture of the machines, where
+ * a finger may be tapping away: for a moment (TAP_WAIT ms) its buttons let such a tap pass, so it
+ * doesn't answer the alert. Dialogs do the same right after they open (see wire).
+ */
+let alertAt = 0;
+const TAP_WAIT = 600;
 function drawAlerts() {
   const box = $("alerts");
   const inc = state.incident;
@@ -329,6 +336,7 @@ function drawAlerts() {
   const key = state.outage > 0 ? "outage" : inc ? `inc:${inc.id}:${inc.total}` : outcome ? `out:${outcome.until}` : "none";
   if (key !== alertKey) {
     alertKey = key;
+    alertAt = performance.now();
     box.textContent = "";
     if (state.outage > 0) {
       const card = el("div", "alert crit");
@@ -973,6 +981,9 @@ function wire() {
   });
 
   $("alerts").addEventListener("click", (e) => {
+    // A tap that came just as the card changed was meant for what was there before (the keys 1
+    // and 2 have no wait: their click has no detail).
+    if (e.detail && performance.now() - alertAt < TAP_WAIT) return;
     const b = e.target.closest("button[data-option]");
     if (b) act(Number(b.dataset.option));
     // Read it? A click puts the result away.
@@ -1140,6 +1151,16 @@ function wire() {
     log("info", t("log.boot"));
     draw();
   });
+  // A dialog can open under a finger (selling the company opens the reincarnation screen right over
+  // the sale's button; a challenge's result opens while the machines are being tapped): for a moment
+  // a tap doesn't press what is in it. Clicks from the keyboard have no detail and go through.
+  const opened = new WeakMap();
+  for (const dlg of document.querySelectorAll("dialog")) {
+    new MutationObserver(() => dlg.open && opened.set(dlg, performance.now())).observe(dlg, { attributes: true, attributeFilter: ["open"] });
+    dlg.addEventListener("click", (e) => {
+      if (e.detail && performance.now() - (opened.get(dlg) ?? 0) < TAP_WAIT) e.stopImmediatePropagation();
+    }, true);
+  }
   for (const b of document.querySelectorAll("[data-close]")) b.addEventListener("click", () => b.closest("dialog").close());
   // A click on the dark area around a dialog closes it.
   for (const dlg of document.querySelectorAll("dialog")) {

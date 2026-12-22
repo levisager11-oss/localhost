@@ -481,6 +481,31 @@ body.in-run .toolbar { border-bottom-color: rgba(184, 119, 217, 0.45); }
   #btn-chal { width: 32px; padding: 0; }
   #btn-chal .label { display: none; }
 }
+/* Narrow phones: the five shop tabs side by side, Upgrades included (German too); the clock of a
+   challenge goes next to its goal, to leave its name the room. */
+@media (max-width: 370px) {
+  .tabs button { padding: 8px 2px 10px; font-size: 12px; }
+  .runbar .clock { order: 6; }
+  .runbar .goal { flex: 1 1 calc(100% - 72px); min-width: 0; }
+}
+/* Phones: a long challenge name (the daily one's rules) takes two lines rather than being cut, and
+   a long label in a dialog ("Click again to delete everything" in German) wraps instead of making
+   the dialog wider than the screen. What fits on one line looks as before. */
+@media (max-width: 560px) {
+  .runbar strong { white-space: normal; overflow-wrap: anywhere; }
+  dialog[open] { grid-template-columns: minmax(0, 1fr); }
+  dialog .btn { height: auto; min-height: 32px; padding-top: 4px; padding-bottom: 4px; white-space: normal; text-align: center; }
+}
+/* Toki's small window on a phone (about 390x291): a dialog's buttons (Close, Start the new life,
+   Play again…) stay at its bottom edge while the rest scrolls, instead of a long way down. Not
+   when selling the company: its text comes first, and its three buttons would leave no room. */
+@media (max-height: 480px) and (max-width: 560px) {
+  dialog:not(#dlg-exit) > .actions:last-child {
+    position: sticky; bottom: -16px; z-index: 1;
+    margin: 0 -16px -16px; padding: 8px 16px;
+    background: var(--panel); border-top: 1px solid var(--border);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .hint { animation: none; outline: 2px solid var(--blue); }
 }
