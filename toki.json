@@ -7,10 +7,12 @@
   "controls_de": "Maus oder Touch: Klick auf das Bild deiner Maschinen, um Anfragen zu bearbeiten, und auf die Knöpfe, um einzukaufen und Alarme zu beantworten. Tastatur: Die Leertaste bearbeitet eine Anfrage, 1 und 2 beantworten einen Alarm.",
   "category": "strategy",
   "engine": "HTML/JS",
-  "version": "2.0.1",
-  "update_title": "Your upgrades help in challenges",
+  "version": "2.0.2",
+  "update_title": "Fits Toki's small window",
   "notes": [
-    "Your stock options and reincarnation upgrades now help in challenges and the daily challenge, up to a point, so long-time players get through them quicker"
+    "In Toki's small window, Stats, Challenges and the other windows keep their buttons in view while you scroll (Close, Play again, Start the new life)",
+    "On narrow phones, the shop's Upgrades tab, long German buttons and the names of challenges fit on screen",
+    "An alert that pops up under your finger while you tap your machines waits a moment, so that tap can't answer it by accident"
   ],
   "folder": "game",
   "cover_image": "cover.gif",
