@@ -339,12 +339,14 @@ function drawAlerts() {
     alertAt = performance.now();
     box.textContent = "";
     if (state.outage > 0) {
-      const card = el("div", "alert crit");
+      const card = el("div", "alert crit outage");
       const badge = el("span", "badge");
       badge.append(icon("cross", 14), el("span", null, t("alerts.outage")));
-      card.append(badge, el("h3", null, outcome?.title ?? t("alerts.outage")));
+      // The title is the alert that caused it; without one it only repeats the badge.
+      card.append(badge, el("h3", outcome ? null : "same", outcome?.title ?? t("alerts.outage")));
       if (outcome) card.append(el("p", null, [outcome.text, outcome.extra].filter(Boolean).join(" ")));
-      card.append(el("p", "count"));
+      // The countdown twice: in a sentence, and short for the slim bar of Toki's small window.
+      card.append(el("p", "count"), el("span", "until"));
       box.append(card);
     } else if (inc) {
       const def = incidentDef(inc.id);
@@ -382,6 +384,7 @@ function drawAlerts() {
   }
   if (state.outage > 0) {
     box.querySelector(".count").textContent = t("alerts.outage.desc", { t: duration(Math.ceil(state.outage)) });
+    box.querySelector(".until").textContent = t("alerts.left", { t: duration(Math.ceil(state.outage)) });
   } else if (inc) {
     box.querySelector(".timer i").style.width = `${Math.max(0, (inc.left / inc.total) * 100)}%`;
     box.querySelector(".count").textContent = t("alerts.left", { t: duration(Math.ceil(inc.left)) });

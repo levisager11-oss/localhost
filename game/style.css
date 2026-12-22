@@ -192,6 +192,7 @@ kbd { font: 500 11px var(--mono); border: 1px solid currentColor; border-radius:
 .alert .btn { flex: 1 1 0; min-width: 0; height: auto; min-height: 40px; padding: 6px 12px; justify-content: flex-start; white-space: normal; text-align: left; line-height: 1.25; }
 .alert .progress { font-weight: 400; opacity: 0.8; margin-left: auto; white-space: nowrap; }
 #effects { color: var(--text-2); font-size: 12px; margin-top: auto; }
+.alert .until { display: none; }
 #effects:empty { display: none; }
 
 /* ----- The scene: your machines, and the big button at once ----- */
@@ -505,6 +506,14 @@ body.in-run .toolbar { border-bottom-color: rgba(184, 119, 217, 0.45); }
     margin: 0 -16px -16px; padding: 8px 16px;
     background: var(--panel); border-top: 1px solid var(--border);
   }
+  /* An outage has nothing to press and lasts up to a minute: there it is a slim bar with its title
+     and countdown, so the rest of the box stays free. */
+  #alerts > .alert.outage { display: flex; align-items: center; gap: 8px; padding: 6px 10px; }
+  #alerts > .alert.outage > p, #alerts > .alert.outage h3.same { display: none; }
+  #alerts > .alert.outage h3 { flex: 1 1 auto; min-width: 0; font-size: 13px; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #alerts > .alert.outage .until { display: block; flex: none; margin-left: auto; color: var(--text-2); font-size: 12px; white-space: nowrap; }
+  /* Room at the end of the page, so the last panel can be scrolled up above the bar. */
+  body:has(#alerts > .alert.outage) .board { padding-bottom: 52px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .hint { animation: none; outline: 2px solid var(--blue); }
